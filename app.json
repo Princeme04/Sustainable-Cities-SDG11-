@@ -3,7 +3,7 @@
     "name": "Sustainable-Cities-SDG11-",
     "slug": "Sustainable-Cities-SDG11-",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "plugins": [
       ["expo-secure-store", { "faceIDPermission": "Permitir o Sustainable Cities salvar credenciais com segurança." }],
       ["expo-camera", { "cameraPermission": "Permitir o Sustainable Cities tirar fotos para relatórios cívicos.", "microphonePermission": "Microfone não é necessário para relatórios fotográficos.", "recordAudioAndroid": false }],
@@ -25,6 +25,6 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    },
+    }
   }
 }

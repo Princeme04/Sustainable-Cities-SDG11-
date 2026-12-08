@@ -1,29 +1,17 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Marker, Callout } from 'react-native-maps';
-import type { CivicReport, DisasterCategory } from '../../types/civic';
+import { formatCategoryLabel, SEVERITY_META } from '../../utils/categoryGrouping';
+import type { CivicReport } from '../../types/civic';
 
 interface ReportMarkerProps {
   report: CivicReport;
 }
 
-const CATEGORY_COLORS: Record<DisasterCategory, string> = {
-  FLOOD: '#2196F3',
-  ROAD_DAMAGE: '#FF9800',
-  FALLEN_TREE: '#4CAF50',
-  LANDSLIDE: '#9C27B0',
-};
-
-const CATEGORY_LABELS: Record<DisasterCategory, string> = {
-  FLOOD: '🌊',
-  ROAD_DAMAGE: '🚧',
-  FALLEN_TREE: '🌳',
-  LANDSLIDE: '⛰️',
-};
-
 function ReportMarkerInner({ report }: ReportMarkerProps) {
   const [tracksViewChanges, setTracksViewChanges] = React.useState(true);
-  const pinColor = CATEGORY_COLORS[report.category];
+  const severityMeta = SEVERITY_META[report.severity];
+  const pinColor = severityMeta.color;
 
   // Stop tracking view changes after the initial render snapshot to prevent excessive map re-renders
   React.useEffect(() => {
@@ -63,16 +51,14 @@ function ReportMarkerInner({ report }: ReportMarkerProps) {
       tracksViewChanges={tracksViewChanges}
     >
       <View style={bubbleStyle}>
-        <Text style={styles.markerEmoji}>
-          {CATEGORY_LABELS[report.category]}
-        </Text>
+        <Text style={styles.markerCode}>{severityMeta.shortCode}</Text>
       </View>
 
       <Callout tooltip>
         <View style={styles.calloutContainer}>
           <Text style={styles.calloutTitle}>{report.title}</Text>
           <Text style={styles.calloutMeta}>
-            {report.category.replace('_', ' ')} · {report.severity}
+            {formatCategoryLabel(report.category)} · {severityMeta.label}
           </Text>
         </View>
       </Callout>
@@ -100,16 +86,18 @@ export const ReportMarker = React.memo(ReportMarkerInner, arePropsEqual);
 
 const styles = StyleSheet.create({
   markerBubble: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: '#FFFFFF',
   },
-  markerEmoji: {
-    fontSize: 18,
+  markerCode: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   calloutContainer: {
     backgroundColor: '#FFFFFF',

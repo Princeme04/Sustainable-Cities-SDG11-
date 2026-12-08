@@ -1,18 +1,24 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import type { CivicReport, DisasterCategory } from '../../types/civic';
+import Animated, {
+  Easing,
+  FadeInDown,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
+import { formatCategoryLabel, SEVERITY_META } from '../../utils/categoryGrouping';
+import type { CivicReport } from '../../types/civic';
 
 interface NearestReportHUDProps {
   report: CivicReport;
   distanceMeters: number;
 }
-
-const CATEGORY_ICONS: Record<DisasterCategory, string> = {
-  FLOOD: '🌊',
-  ROAD_DAMAGE: '🚧',
-  FALLEN_TREE: '🌳',
-  LANDSLIDE: '⛰️',
-};
 
 function formatDistance(meters: number): string {
   if (meters >= 1000) {
@@ -26,18 +32,54 @@ function formatDistance(meters: number): string {
  * real-time Haversine distance from the user's location.
  */
 export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDProps) {
+  const insets = useSafeAreaInsets();
+  const { isLandscape } = useResponsiveLayout();
+  const pulse = useSharedValue(1);
+
+  useEffect(() => {
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1.25, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+  }, [pulse]);
+
+  const pulseStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulse.value }],
+  }));
+
+  const severityMeta = SEVERITY_META[report.severity];
+
   return (
-    <View style={styles.card}>
-      <View style={styles.iconContainer}>
-        <Text style={styles.icon}>{CATEGORY_ICONS[report.category]}</Text>
+    <Animated.View
+      entering={FadeInDown.springify().damping(18).stiffness(200)}
+      layout={LinearTransition.springify().damping(18)}
+      style={[
+        styles.card,
+        {
+          bottom: Math.max(insets.bottom, 12) + 8,
+          right: Math.max(insets.right, 16),
+          left: isLandscape ? undefined : Math.max(insets.left, 16),
+          width: isLandscape ? 340 : undefined,
+        },
+      ]}
+    >
+      <View style={[styles.iconContainer, { backgroundColor: severityMeta.color }]}>
+        <Text style={styles.icon}>{severityMeta.shortCode}</Text>
       </View>
 
       <View style={styles.textContainer}>
-        <Text style={styles.title} numberOfLines={1}>
-          {report.title}
-        </Text>
+        <View style={styles.titleRow}>
+          <Animated.View style={[styles.liveDot, pulseStyle]} />
+          <Text style={styles.title} numberOfLines={1}>
+            {report.title}
+          </Text>
+        </View>
         <Text style={styles.meta}>
-          {report.category.replace('_', ' ')} · {report.severity}
+          {formatCategoryLabel(report.category)} · {severityMeta.label}
         </Text>
       </View>
 
@@ -45,18 +87,16 @@ export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDPro
         <Text style={styles.distanceValue}>{formatDistance(distanceMeters)}</Text>
         <Text style={styles.distanceLabel}>away</Text>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
     position: 'absolute',
-    bottom: 24,
-    left: 16,
-    right: 16,
+    maxWidth: 520,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: 16,
     flexDirection: 'row',
@@ -77,13 +117,27 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   icon: {
-    fontSize: 22,
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   textContainer: {
     flex: 1,
     marginRight: 12,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#0F766E',
+  },
   title: {
+    flex: 1,
     fontSize: 14,
     fontWeight: '600',
     color: '#1E293B',
@@ -99,7 +153,7 @@ const styles = StyleSheet.create({
   distanceValue: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#3B82F6',
+    color: '#0F766E',
   },
   distanceLabel: {
     fontSize: 11,

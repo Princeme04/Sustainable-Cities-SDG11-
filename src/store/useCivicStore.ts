@@ -18,6 +18,7 @@ import {
   offlineSyncEngine,
   persistReportToOfflineCache,
 } from '../services/offlineSyncEngine';
+import { offlineFiles, toCivicReport } from '../services/offlineFiles';
 
 const ONE_HOUR_MS = 3_600_000;
 const TWO_HOURS_MS = 7_200_000;
@@ -30,7 +31,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-001',
     title: 'Jl. Ijen Flooding After Heavy Rain',
-    category: 'FLOOD',
+    category: 'Genangan & Banjir',
     severity: 'HIGH',
     coordinates: { latitude: -7.9725, longitude: 112.6311 },
     timestamp: Date.now() - ONE_HOUR_MS,
@@ -45,7 +46,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-002',
     title: 'Pothole on Jl. Soekarno-Hatta',
-    category: 'ROAD_DAMAGE',
+    category: 'Kerusakan Jalan',
     severity: 'MEDIUM',
     coordinates: { latitude: -7.9455, longitude: 112.6155 },
     timestamp: Date.now() - TWO_HOURS_MS,
@@ -60,7 +61,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-003',
     title: 'Fallen Banyan Tree near Alun-Alun Malang',
-    category: 'FALLEN_TREE',
+    category: 'Pohon & Lingkungan',
     severity: 'CRITICAL',
     coordinates: { latitude: -7.9784, longitude: 112.6320 },
     timestamp: Date.now() - HALF_HOUR_MS,
@@ -75,7 +76,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-004',
     title: 'Minor Landslide at Batu Hillside',
-    category: 'LANDSLIDE',
+    category: 'Longsor & Lereng',
     severity: 'HIGH',
     coordinates: { latitude: -7.8830, longitude: 112.5260 },
     timestamp: Date.now() - THREE_HOURS_MS,
@@ -90,7 +91,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-005',
     title: 'Road Crack on Jl. Veteran',
-    category: 'ROAD_DAMAGE',
+    category: 'Kerusakan Jalan',
     severity: 'LOW',
     coordinates: { latitude: -7.9636, longitude: 112.6150 },
     timestamp: Date.now() - NINETY_MINUTES_MS,
@@ -140,6 +141,7 @@ interface CivicActions {
   setPermissionStatus: (status: PermissionStatus) => void;
   addReport: (report: CivicReport) => void;
   hydrateIdentityFromVault: () => Promise<void>;
+  hydrateOfflineReports: () => Promise<void>;
   registerReporterSession: (identity: ReporterIdentity, rawNik: string) => Promise<void>;
   logoutAndPurgeVault: () => Promise<void>;
   enqueueOfflineReport: (report: CivicReport) => void;
@@ -188,6 +190,38 @@ export const useCivicStore = create<CivicStore>((set, get) => ({
         reporterIdentity: null,
         isVaultUnlocked: false,
       });
+    }
+  },
+
+  hydrateOfflineReports: async () => {
+    try {
+      const docs = await offlineFiles.readReports();
+      const restored = docs
+        .map(toCivicReport)
+        .filter((item): item is CivicReport => item !== null);
+      if (restored.length === 0) return;
+
+      set((state) => {
+        const restoredIds = new Set(restored.map((item) => item.id));
+        const mergedReports = [
+          ...restored,
+          ...state.reports.filter((item) => !restoredIds.has(item.id)),
+        ];
+        const pendingRestored = restored.filter(
+          (item) => item.syncStatus !== 'SYNCED',
+        );
+        const pendingIds = new Set(pendingRestored.map((item) => item.id));
+        const mergedQueue = [
+          ...pendingRestored,
+          ...state.pendingSyncQueue.filter((item) => !pendingIds.has(item.id)),
+        ];
+        return {
+          reports: mergedReports,
+          pendingSyncQueue: mergedQueue,
+        };
+      });
+    } catch {
+      // Keep store functional if local file read fails.
     }
   },
 

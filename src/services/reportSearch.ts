@@ -21,6 +21,7 @@ const REPLAY_BUFFER_SIZE = 1;
 export interface ReportSearchQuery {
   text: string;
   category: string;
+  categories?: string[];
   severity?: SeverityFilter;
   onlyPendingSync?: boolean;
 }
@@ -50,9 +51,12 @@ function areQueriesEqual(
   previous: ReportSearchQuery,
   next: ReportSearchQuery,
 ): boolean {
+  const prevCats = (previous.categories ?? []).join('|').toLowerCase();
+  const nextCats = (next.categories ?? []).join('|').toLowerCase();
   return (
     normalizeSearchText(previous.text) === normalizeSearchText(next.text) &&
     previous.category === next.category &&
+    prevCats === nextCats &&
     (previous.severity ?? 'ALL') === (next.severity ?? 'ALL') &&
     Boolean(previous.onlyPendingSync) === Boolean(next.onlyPendingSync)
   );
@@ -70,8 +74,14 @@ function matchesSearchQuery(
     `${report.title} ${report.category} ${report.severity}`.toLocaleLowerCase();
   const matchesText =
     normalizedText.length === 0 || searchableContent.includes(normalizedText);
+  const normalizedReportCat = report.category.replace(/[_-]+/g, ' ').trim().toLowerCase();
   const matchesCategory =
-    query.category === 'ALL' || report.category === query.category;
+    query.categories && query.categories.length > 0
+      ? query.categories.some(
+          (cat) => cat.replace(/[_-]+/g, ' ').trim().toLowerCase() === normalizedReportCat,
+        )
+      : query.category === 'ALL' ||
+        query.category.replace(/[_-]+/g, ' ').trim().toLowerCase() === normalizedReportCat;
   const activeSeverity = query.severity ?? 'ALL';
   const matchesSeverity =
     activeSeverity === 'ALL' || report.severity === activeSeverity;

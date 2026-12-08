@@ -1,4 +1,12 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import type {
+  CivicReport,
+  Coordinates,
+  DisasterCategory,
+  SeverityLevel,
+  SyncStatus,
+  WatermarkMetadata,
+} from '../types/civic';
 
 const documentsDirectory = new Directory(Paths.document, 'civic-reports');
 const metadataFile = new File(documentsDirectory, 'reports.json');
@@ -8,10 +16,43 @@ export interface OfflineReportDocument {
   title: string;
   createdAt: number;
   mediaUri?: string;
+  category?: DisasterCategory;
+  severity?: SeverityLevel;
+  coordinates?: Coordinates;
+  syncStatus?: SyncStatus;
+  watermarkMetadata?: WatermarkMetadata;
 }
 
 async function ensureDirectory(): Promise<void> {
-  if (!documentsDirectory.exists) documentsDirectory.create({ idempotent: true, intermediates: true });
+  if (!documentsDirectory.exists) {
+    documentsDirectory.create({ idempotent: true, intermediates: true });
+  }
+}
+
+/**
+ * Converts a stored offline document back into a CivicReport if it has spatial fields.
+ */
+export function toCivicReport(doc: OfflineReportDocument): CivicReport | null {
+  if (!doc.coordinates || !doc.category || !doc.severity) {
+    return null;
+  }
+
+  return {
+    id: doc.id,
+    title: doc.title,
+    category: doc.category,
+    severity: doc.severity,
+    coordinates: doc.coordinates,
+    timestamp: doc.createdAt,
+    photoUri: doc.mediaUri ?? null,
+    localVaultUri: doc.mediaUri,
+    syncStatus: doc.syncStatus ?? 'PENDING_UPLOAD',
+    watermarkMetadata: doc.watermarkMetadata ?? {
+      capturedAt: new Date(doc.createdAt).toISOString(),
+      gpsAccuracy: null,
+      coordinates: doc.coordinates,
+    },
+  };
 }
 
 /** Persists non-secret report drafts and media in the app's private Documents sandbox. */
@@ -29,7 +70,13 @@ export const offlineFiles = {
 
   async saveReport(report: OfflineReportDocument): Promise<void> {
     const existing = await this.readReports();
-    const next = [...existing.filter((item) => item.id !== report.id), report];
+    const next = [report, ...existing.filter((item) => item.id !== report.id)];
+    await metadataFile.write(JSON.stringify(next));
+  },
+
+  async deleteReport(id: string): Promise<void> {
+    const existing = await this.readReports();
+    const next = existing.filter((item) => item.id !== id);
     await metadataFile.write(JSON.stringify(next));
   },
 

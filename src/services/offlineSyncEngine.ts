@@ -41,6 +41,11 @@ function toOfflineDocument(report: CivicReport): OfflineReportDocument {
     title: report.title,
     createdAt: report.timestamp,
     mediaUri: report.localVaultUri ?? report.photoUri ?? undefined,
+    category: report.category,
+    severity: report.severity,
+    coordinates: report.coordinates,
+    syncStatus: report.syncStatus,
+    watermarkMetadata: report.watermarkMetadata,
   };
 }
 
@@ -92,7 +97,8 @@ export async function flushPendingSyncQueue(
       await new Promise<void>((resolve) =>
         setTimeout(resolve, SYNC_ITEM_DELAY_MS),
       );
-      await persistReportToOfflineCache(report);
+      const syncedReport: CivicReport = { ...report, syncStatus: 'SYNCED' };
+      await persistReportToOfflineCache(syncedReport);
       handlers.onReportSynced(report.id);
       syncedIds.push(report.id);
     }

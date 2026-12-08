@@ -8,13 +8,9 @@ export interface Coordinates {
   longitude: number;
 }
 
-export type DisasterCategory =
-  | 'FLOOD'
-  | 'ROAD_DAMAGE'
-  | 'FALLEN_TREE'
-  | 'LANDSLIDE';
+export type DisasterCategory = string;
 
-export type ReportCategoryFilter = 'ALL' | DisasterCategory;
+export type ReportCategoryFilter = 'ALL' | string;
 
 export type SeverityLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 

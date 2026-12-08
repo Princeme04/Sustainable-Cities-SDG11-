@@ -35,28 +35,28 @@ interface SimulatedIncidentTemplate {
 const SIMULATED_MALANG_INCIDENTS: SimulatedIncidentTemplate[] = [
   {
     title: 'Genangan Air Underpass Karanglo',
-    category: 'FLOOD',
+    category: 'Banjir Lokal',
     severity: 'HIGH',
     latitude: -7.9165,
     longitude: 112.6562,
   },
   {
     title: 'Jalan Ambles di Jl. Mayjen Panjaitan',
-    category: 'ROAD_DAMAGE',
+    category: 'Jalan Ambles',
     severity: 'HIGH',
     latitude: -7.9518,
     longitude: 112.6194,
   },
   {
     title: 'Dahan Trembesi Patah di Jl. Bandung',
-    category: 'FALLEN_TREE',
+    category: 'Pohon & Lingkungan',
     severity: 'MEDIUM',
     latitude: -7.9612,
     longitude: 112.6254,
   },
   {
     title: 'Tebing Longsor Ringan Jalur Payung Batu',
-    category: 'LANDSLIDE',
+    category: 'Longsor & Lereng',
     severity: 'CRITICAL',
     latitude: -7.8689,
     longitude: 112.4951,
