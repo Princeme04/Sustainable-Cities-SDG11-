@@ -8,7 +8,7 @@ import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
  * and initial GPS/report state are preparing.
  */
 export function MapLoadingSkeleton() {
-  const { isLandscape } = useResponsiveLayout();
+  const { isLandscape, isTablet } = useResponsiveLayout();
 
   return (
     <View
@@ -16,7 +16,13 @@ export function MapLoadingSkeleton() {
       accessibilityLabel="Memuat peta dan laporan sekitar"
       style={[styles.container, isLandscape && styles.containerLandscape]}
     >
-      <View style={[styles.panelSkeleton, isLandscape && styles.panelSkeletonLandscape]}>
+      <View
+        style={[
+          styles.panelSkeleton,
+          isLandscape && styles.panelSkeletonLandscape,
+          isLandscape && { width: isTablet ? 360 : 300 },
+        ]}
+      >
         <SkeletonBox height={42} borderRadius={12} />
         <View style={styles.chipRow}>
           <SkeletonBox width={62} height={28} borderRadius={14} />
@@ -64,7 +70,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   panelSkeletonLandscape: {
-    width: 300,
     borderBottomWidth: 0,
     borderRightWidth: 1,
     borderRightColor: '#E2E8F0',

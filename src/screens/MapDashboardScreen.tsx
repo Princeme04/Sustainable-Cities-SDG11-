@@ -372,7 +372,7 @@ export default function MapDashboardScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View style={[styles.responsiveShell, isLandscape && styles.responsiveShellLandscape]}>
         {isLandscape ? (

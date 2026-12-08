@@ -7,6 +7,7 @@ import Animated, {
   withRepeat,
   withSequence,
   withTiming,
+  useReducedMotion,
 } from 'react-native-reanimated';
 
 interface SkeletonBoxProps {
@@ -25,9 +26,12 @@ export function SkeletonBox({
   borderRadius = 10,
   style,
 }: SkeletonBoxProps) {
-  const opacity = useSharedValue(0.45);
+  const reduceMotion = useReducedMotion();
+  const opacity = useSharedValue(reduceMotion ? 0.65 : 0.45);
 
   useEffect(() => {
+    if (reduceMotion) return;
+
     opacity.value = withRepeat(
       withSequence(
         withTiming(0.95, { duration: 750, easing: Easing.inOut(Easing.ease) }),
@@ -36,7 +40,7 @@ export function SkeletonBox({
       -1,
       false,
     );
-  }, [opacity]);
+  }, [opacity, reduceMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,

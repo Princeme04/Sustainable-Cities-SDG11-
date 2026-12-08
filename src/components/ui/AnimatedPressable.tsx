@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
@@ -30,6 +31,7 @@ export function AnimatedPressable({
   children,
   ...rest
 }: AnimatedPressableProps) {
+  const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -38,18 +40,18 @@ export function AnimatedPressable({
 
   const handlePressIn = useCallback<NonNullable<PressableProps['onPressIn']>>(
     (event) => {
-      scale.set(withSpring(scaleTo, SPRING_CONFIG));
+      if (!reduceMotion) scale.set(withSpring(scaleTo, SPRING_CONFIG));
       onPressIn?.(event);
     },
-    [onPressIn, scale, scaleTo],
+    [onPressIn, reduceMotion, scale, scaleTo],
   );
 
   const handlePressOut = useCallback<NonNullable<PressableProps['onPressOut']>>(
     (event) => {
-      scale.set(withSpring(1, SPRING_CONFIG));
+      if (!reduceMotion) scale.set(withSpring(1, SPRING_CONFIG));
       onPressOut?.(event);
     },
-    [onPressOut, scale],
+    [onPressOut, reduceMotion, scale],
   );
 
   return (

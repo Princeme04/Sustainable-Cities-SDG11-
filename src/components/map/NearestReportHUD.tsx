@@ -1,15 +1,5 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import Animated, {
-  Easing,
-  FadeInDown,
-  LinearTransition,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { formatCategoryLabel, SEVERITY_META } from '../../utils/categoryGrouping';
@@ -34,29 +24,11 @@ function formatDistance(meters: number): string {
 export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDProps) {
   const insets = useSafeAreaInsets();
   const { isLandscape } = useResponsiveLayout();
-  const pulse = useSharedValue(1);
-
-  useEffect(() => {
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(1.25, { duration: 900, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      false,
-    );
-  }, [pulse]);
-
-  const pulseStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulse.value }],
-  }));
 
   const severityMeta = SEVERITY_META[report.severity];
 
   return (
-    <Animated.View
-      entering={FadeInDown.springify().damping(18).stiffness(200)}
-      layout={LinearTransition.springify().damping(18)}
+    <View
       style={[
         styles.card,
         {
@@ -73,7 +45,7 @@ export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDPro
 
       <View style={styles.textContainer}>
         <View style={styles.titleRow}>
-          <Animated.View style={[styles.liveDot, pulseStyle]} />
+          <View style={styles.liveDot} />
           <Text style={styles.title} numberOfLines={1}>
             {report.title}
           </Text>
@@ -87,7 +59,7 @@ export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDPro
         <Text style={styles.distanceValue}>{formatDistance(distanceMeters)}</Text>
         <Text style={styles.distanceLabel}>away</Text>
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
