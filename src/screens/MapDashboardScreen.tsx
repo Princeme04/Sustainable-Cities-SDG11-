@@ -12,10 +12,22 @@ import {
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Circle, Region } from 'react-native-maps';
-import { useCivicStore } from '../store/useCivicStore';
-import { requestLocationForMap } from '../hooks/useLocationTracking';
+import {
+  useCivicReports,
+  useCivicStore,
+  useHazardZones,
+  useIsOfflineMode,
+  useLocationPermissionStatus,
+  useReportsConnection,
+  useUserLocation,
+} from '../store/useCivicStore';
+import {
+  requestLocationForMap,
+  useLocationTracking,
+} from '../hooks/useLocationTracking';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
-import { calculateHaversineDistance } from '../utils/spatial';
+import { findNearestReport } from '../utils/spatial';
+import { MALANG_CENTER, MAP_DEFAULT_DELTA } from '../constants/map';
 import { ReportMarker } from '../components/map/ReportMarker';
 import { PermissionDeniedBanner } from '../components/map/PermissionDeniedBanner';
 import { NearestReportHUD } from '../components/map/NearestReportHUD';
@@ -24,16 +36,10 @@ import { CreateReportModal } from '../components/map/CreateReportModal';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
 import { CategoryDropdown } from '../components/ui/CategoryDropdown';
 import { groupRelatedCategories, SEVERITY_META } from '../utils/categoryGrouping';
-import type { Coordinates, CivicReport, RiskLevel } from '../types/civic';
+import type { CivicReport, RiskLevel } from '../types/civic';
 import { reportSearch } from '../services/reportSearch';
 import { connectRealtimeReports } from '../services/realtimeReports';
 
-const MALANG_FALLBACK: Coordinates = {
-  latitude: -7.9666,
-  longitude: 112.6326,
-};
-
-const DEFAULT_DELTA = 0.035;
 const FOCUS_DELTA = 0.014;
 const SKELETON_FALLBACK_TIMEOUT_MS = 1200;
 
@@ -49,43 +55,21 @@ const RISK_LEVEL_STROKE_COLORS: Record<RiskLevel, string> = {
   EXTREME: 'rgba(211, 47, 47, 0.70)',
 };
 
-/**
- * Finds the report closest to the given coordinates.
- * Returns the report and its distance in meters, or null if no reports exist.
- */
-function findNearestReport(
-  origin: Coordinates,
-  reports: CivicReport[],
-): { report: CivicReport; distanceMeters: number } | null {
-  if (reports.length === 0) return null;
-
-  let nearestReport = reports[0];
-  let shortestDistance = calculateHaversineDistance(origin, nearestReport.coordinates);
-
-  for (let i = 1; i < reports.length; i++) {
-    const distance = calculateHaversineDistance(origin, reports[i].coordinates);
-    if (distance < shortestDistance) {
-      shortestDistance = distance;
-      nearestReport = reports[i];
-    }
-  }
-
-  return { report: nearestReport, distanceMeters: shortestDistance };
-}
-
 export default function MapDashboardScreen() {
+  useLocationTracking();
+
   const insets = useSafeAreaInsets();
   const { isLandscape, isTablet } = useResponsiveLayout();
 
-  const userLocation = useCivicStore((s) => s.userLocation);
-  const permissionStatus = useCivicStore((s) => s.locationPermissionStatus);
-  const reports = useCivicStore((s) => s.reports);
-  const reportsConnection = useCivicStore((s) => s.reportsConnection);
-  const isOfflineMode = useCivicStore((s) => s.isOfflineMode);
+  const userLocation = useUserLocation();
+  const permissionStatus = useLocationPermissionStatus();
+  const reports = useCivicReports();
+  const reportsConnection = useReportsConnection();
+  const isOfflineMode = useIsOfflineMode();
+  const hazardZones = useHazardZones();
   const addReport = useCivicStore((s) => s.addReport);
   const enqueueOfflineReport = useCivicStore((s) => s.enqueueOfflineReport);
   const setReportsConnection = useCivicStore((s) => s.setReportsConnection);
-  const hazardZones = useCivicStore((s) => s.hazardZones);
 
   const [searchText, setSearchText] = useState('');
   const [selectedGroupKey, setSelectedGroupKey] = useState('ALL');
@@ -135,15 +119,15 @@ export default function MapDashboardScreen() {
     userLocationRef.current = userLocation;
   }, [userLocation]);
 
-  const mapCenter = userLocation ?? MALANG_FALLBACK;
+  const mapCenter = userLocation ?? MALANG_CENTER;
 
   // Stable initial region computed once on mount to prevent MapView prop churn
   const initialRegion: Region = useMemo(
     () => ({
-      latitude: (userLocation ?? MALANG_FALLBACK).latitude,
-      longitude: (userLocation ?? MALANG_FALLBACK).longitude,
-      latitudeDelta: DEFAULT_DELTA,
-      longitudeDelta: DEFAULT_DELTA,
+      latitude: (userLocation ?? MALANG_CENTER).latitude,
+      longitude: (userLocation ?? MALANG_CENTER).longitude,
+      latitudeDelta: MAP_DEFAULT_DELTA,
+      longitudeDelta: MAP_DEFAULT_DELTA,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -180,6 +164,27 @@ export default function MapDashboardScreen() {
     [enqueueOfflineReport, focusReportOnMap],
   );
 
+  const handleOpenCreateModal = useCallback(() => setIsCreateModalOpen(true), []);
+  const handleCloseCreateModal = useCallback(() => setIsCreateModalOpen(false), []);
+  const handleClearSearch = useCallback(() => setSearchText(''), []);
+  const handleRequestLocation = useCallback(() => {
+    void requestLocationForMap();
+  }, []);
+
+  const handleCategorySelect = useCallback(
+    (selection: { key: string; rawCategories: string[] }) => {
+      setSelectedGroupKey(selection.key);
+      setSelectedCategories(selection.rawCategories);
+    },
+    [],
+  );
+
+  const handleResetFilters = useCallback(() => {
+    setSearchText('');
+    setSelectedGroupKey('ALL');
+    setSelectedCategories([]);
+  }, []);
+
   // Stable onMapReady callback to prevent passing new references on every render
   const handleMapReady = useCallback(() => {
     setIsMapReady(true);
@@ -188,8 +193,8 @@ export default function MapDashboardScreen() {
       mapRef.current.animateToRegion({
         latitude: userLocationRef.current.latitude,
         longitude: userLocationRef.current.longitude,
-        latitudeDelta: DEFAULT_DELTA,
-        longitudeDelta: DEFAULT_DELTA,
+        latitudeDelta: MAP_DEFAULT_DELTA,
+        longitudeDelta: MAP_DEFAULT_DELTA,
       });
     }
   }, []);
@@ -201,8 +206,8 @@ export default function MapDashboardScreen() {
       mapRef.current.animateToRegion({
         latitude: userLocation.latitude,
         longitude: userLocation.longitude,
-        latitudeDelta: DEFAULT_DELTA,
-        longitudeDelta: DEFAULT_DELTA,
+        latitudeDelta: MAP_DEFAULT_DELTA,
+        longitudeDelta: MAP_DEFAULT_DELTA,
       });
     }
   }, [userLocation]);
@@ -234,15 +239,32 @@ export default function MapDashboardScreen() {
 
   const hasActiveFilter = searchText.trim().length > 0 || selectedGroupKey !== 'ALL';
 
-  const connectionLabel = isOfflineMode
-    ? '○ Mode Offline Aktif · laporan disimpan lokal'
-    : reportsConnection === 'live'
-      ? '● Live WebSocket'
-      : reportsConnection === 'simulated'
-        ? '● Live Stream (Simulasi Real-Time)'
-        : reportsConnection === 'connecting'
-          ? '◌ Menghubungkan… · laporan tersimpan tetap tersedia'
-          : '○ Offline · menampilkan laporan tersimpan';
+  const connectionLabel = useMemo(
+    () =>
+      isOfflineMode
+        ? '○ Mode Offline Aktif · laporan disimpan lokal'
+        : reportsConnection === 'live'
+          ? '● Live WebSocket'
+          : reportsConnection === 'simulated'
+            ? '● Live Stream (Simulasi Real-Time)'
+            : reportsConnection === 'connecting'
+              ? '◌ Menghubungkan… · laporan tersimpan tetap tersedia'
+              : '○ Offline · menampilkan laporan tersimpan',
+    [isOfflineMode, reportsConnection],
+  );
+
+  const createFabStyle = useMemo(
+    () => [
+      styles.createFab,
+      {
+        right: Math.max(insets.right, 16),
+        bottom: nearestResult
+          ? Math.max(insets.bottom, 12) + 86
+          : Math.max(insets.bottom, 12) + 16,
+      },
+    ],
+    [insets.bottom, insets.right, nearestResult],
+  );
 
   const controlsContent = (
     <>
@@ -260,7 +282,7 @@ export default function MapDashboardScreen() {
             <AnimatedPressable
               accessibilityRole="button"
               accessibilityLabel="Hapus pencarian"
-              onPress={() => setSearchText('')}
+              onPress={handleClearSearch}
               style={styles.clearButton}
             >
               <Text style={styles.clearButtonText}>✕</Text>
@@ -274,10 +296,7 @@ export default function MapDashboardScreen() {
             selectedKey={selectedGroupKey}
             includeAllOption
             allCount={reports.length}
-            onSelect={(selection) => {
-              setSelectedGroupKey(selection.key);
-              setSelectedCategories(selection.rawCategories);
-            }}
+            onSelect={handleCategorySelect}
           />
         </View>
 
@@ -299,11 +318,7 @@ export default function MapDashboardScreen() {
                 </Text>
                 <AnimatedPressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    setSearchText('');
-                    setSelectedGroupKey('ALL');
-                    setSelectedCategories([]);
-                  }}
+                  onPress={handleResetFilters}
                   style={styles.resetFilterBtn}
                 >
                   <Text style={styles.resetFilterText}>Reset Filter</Text>
@@ -354,7 +369,7 @@ export default function MapDashboardScreen() {
           </Text>
           <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => void requestLocationForMap()}
+            onPress={handleRequestLocation}
             style={styles.locationButton}
           >
             <Text style={styles.locationButtonText}>Aktifkan lokasi</Text>
@@ -417,16 +432,8 @@ export default function MapDashboardScreen() {
           <AnimatedPressable
             accessibilityRole="button"
             accessibilityLabel="Buat laporan baru"
-            onPress={() => setIsCreateModalOpen(true)}
-            style={[
-              styles.createFab,
-              {
-                right: Math.max(insets.right, 16),
-                bottom: nearestResult
-                  ? Math.max(insets.bottom, 12) + 86
-                  : Math.max(insets.bottom, 12) + 16,
-              },
-            ]}
+            onPress={handleOpenCreateModal}
+            style={createFabStyle}
           >
             <Text style={styles.createFabText}>+ Lapor</Text>
           </AnimatedPressable>
@@ -444,7 +451,7 @@ export default function MapDashboardScreen() {
         visible={isCreateModalOpen}
         initialCoordinates={mapCenter}
         userLocation={userLocation}
-        onClose={() => setIsCreateModalOpen(false)}
+        onClose={handleCloseCreateModal}
         onSubmit={handleCreateReport}
       />
 

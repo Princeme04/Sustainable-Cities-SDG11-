@@ -23,7 +23,7 @@ interface AnimatedPressableProps extends PressableProps {
 /**
  * Tactile Pressable with UI-thread spring micro-interaction via react-native-reanimated.
  */
-export function AnimatedPressable({
+function AnimatedPressableInner({
   scaleTo = 0.96,
   onPressIn,
   onPressOut,
@@ -65,3 +65,5 @@ export function AnimatedPressable({
     </AnimatedPressableBase>
   );
 }
+
+export const AnimatedPressable = React.memo(AnimatedPressableInner);

@@ -236,11 +236,16 @@ export function connectRealtimeReports(
       socket = new WebSocket(wsUrl);
 
       socket.onopen = () => {
+        if (!isConnectionActive) {
+          socket?.close();
+          return;
+        }
         currentRetryDelayMs = INITIAL_RETRY_DELAY_MS;
         updateStatus('live');
       };
 
       socket.onmessage = (event) => {
+        if (!isConnectionActive) return;
         const report = parseSocketReportMessage(event.data);
         if (!report) return;
 
@@ -269,8 +274,18 @@ export function connectRealtimeReports(
 
   return () => {
     isConnectionActive = false;
-    if (retryTimer) clearTimeout(retryTimer);
-    socket?.close();
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+    if (socket) {
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.onclose = null;
+      socket.close();
+      socket = null;
+    }
   };
 }
 

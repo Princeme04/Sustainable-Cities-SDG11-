@@ -1,4 +1,5 @@
 import * as Camera from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 
 export type JustInTimePermission = 'granted' | 'denied' | 'restricted';
@@ -10,11 +11,27 @@ function normalize(status: string): JustInTimePermission {
 
 export const justInTimePermissions = {
   async requestCamera(): Promise<JustInTimePermission> {
-    const result = await Camera.Camera.requestCameraPermissionsAsync();
-    return normalize(result.status);
+    try {
+      const result = await Camera.Camera.requestCameraPermissionsAsync();
+      return normalize(result.status);
+    } catch {
+      return 'restricted';
+    }
+  },
+  async requestMediaLibrary(): Promise<JustInTimePermission> {
+    try {
+      const result = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      return normalize(result.status);
+    } catch {
+      return 'restricted';
+    }
   },
   async requestLocation(): Promise<JustInTimePermission> {
-    const result = await Location.requestForegroundPermissionsAsync();
-    return normalize(result.status);
+    try {
+      const result = await Location.requestForegroundPermissionsAsync();
+      return normalize(result.status);
+    } catch {
+      return 'restricted';
+    }
   },
 };

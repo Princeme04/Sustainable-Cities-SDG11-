@@ -1,6 +1,11 @@
-import type { Coordinates, HazardZone } from '../types/civic';
+import type { CivicReport, Coordinates, HazardZone } from '../types/civic';
 
 const EARTH_RADIUS_METERS = 6_371_000;
+
+export interface NearestReportResult {
+  report: CivicReport;
+  distanceMeters: number;
+}
 
 /**
  * Converts degrees to radians.
@@ -44,4 +49,27 @@ export function isWithinHazardZone(
 ): boolean {
   const distance = calculateHaversineDistance(userCoord, zone.center);
   return distance <= zone.radiusMeters;
+}
+
+/**
+ * Finds the report closest to the given coordinates using Haversine distance.
+ */
+export function findNearestReport(
+  origin: Coordinates,
+  reports: CivicReport[],
+): NearestReportResult | null {
+  if (reports.length === 0) return null;
+
+  let nearestReport = reports[0];
+  let shortestDistance = calculateHaversineDistance(origin, nearestReport.coordinates);
+
+  for (let i = 1; i < reports.length; i++) {
+    const distance = calculateHaversineDistance(origin, reports[i].coordinates);
+    if (distance < shortestDistance) {
+      shortestDistance = distance;
+      nearestReport = reports[i];
+    }
+  }
+
+  return { report: nearestReport, distanceMeters: shortestDistance };
 }

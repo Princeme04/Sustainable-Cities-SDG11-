@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -36,7 +36,7 @@ interface CreateReportModalProps {
 
 const SEVERITIES: SeverityLevel[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
-export function CreateReportModal({
+function CreateReportModalInner({
   visible,
   initialCoordinates,
   userLocation,
@@ -59,21 +59,21 @@ export function CreateReportModal({
 
   const coordinates = customCoordinates ?? userLocation ?? initialCoordinates;
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setTitle('');
     setSelectedGroupKey('');
     setCategoryLabel('');
     setSeverity('HIGH');
     setCustomCoordinates(null);
     setPhotoUri(null);
-  };
+  }, []);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     resetForm();
     onClose();
-  };
+  }, [onClose, resetForm]);
 
-  const importAsset = async (asset: ImagePicker.ImagePickerAsset) => {
+  const importAsset = useCallback(async (asset: ImagePicker.ImagePickerAsset) => {
     setIsImportingPhoto(true);
     try {
       const savedUri = await offlineFiles.importMedia(
@@ -86,34 +86,63 @@ export function CreateReportModal({
     } finally {
       setIsImportingPhoto(false);
     }
-  };
+  }, []);
 
-  const handleCamera = async () => {
+  const handleCamera = useCallback(async () => {
     const permission = await justInTimePermissions.requestCamera();
     if (permission !== 'granted') {
       Alert.alert('Izin kamera diperlukan', 'Izinkan akses kamera untuk mengambil foto bukti.');
       return;
     }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: 0.75,
-    });
-    if (!result.canceled && result.assets[0]) {
-      await importAsset(result.assets[0]);
+    try {
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.75,
+      });
+      if (!result.canceled && result.assets[0]) {
+        await importAsset(result.assets[0]);
+      }
+    } catch {
+      Alert.alert('Kamera tidak tersedia', 'Gagal membuka kamera pada perangkat ini.');
     }
-  };
+  }, [importAsset]);
 
-  const handleGallery = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.75,
-    });
-    if (!result.canceled && result.assets[0]) {
-      await importAsset(result.assets[0]);
+  const handleGallery = useCallback(async () => {
+    const permission = await justInTimePermissions.requestMediaLibrary();
+    if (permission !== 'granted') {
+      Alert.alert('Izin galeri diperlukan', 'Izinkan akses galeri untuk memilih foto bukti.');
+      return;
     }
-  };
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.75,
+      });
+      if (!result.canceled && result.assets[0]) {
+        await importAsset(result.assets[0]);
+      }
+    } catch {
+      Alert.alert('Galeri tidak tersedia', 'Gagal membuka galeri pada perangkat ini.');
+    }
+  }, [importAsset]);
 
-  const handleSubmit = () => {
+  const handleCategorySelect = useCallback(
+    (selection: { key: string; label: string }) => {
+      setSelectedGroupKey(selection.key);
+      setCategoryLabel(selection.label);
+    },
+    [],
+  );
+
+  const handleUseGps = useCallback(() => {
+    if (userLocation) setCustomCoordinates(userLocation);
+  }, [userLocation]);
+
+  const handleRemovePhoto = useCallback(() => {
+    setPhotoUri(null);
+  }, []);
+
+  const handleSubmit = useCallback(() => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length < 3) {
       Alert.alert('Judul belum lengkap', 'Masukkan judul laporan minimal 3 karakter.');
@@ -143,7 +172,17 @@ export function CreateReportModal({
 
     onSubmit(newReport);
     resetForm();
-  };
+  }, [
+    categoryGroups,
+    categoryLabel,
+    coordinates,
+    onSubmit,
+    photoUri,
+    resetForm,
+    severity,
+    title,
+    userLocation,
+  ]);
 
   return (
     <Modal
@@ -207,10 +246,7 @@ export function CreateReportModal({
               selectedLabel={categoryLabel || undefined}
               allowCustomInput
               placeholder="Pilih kelompok atau tulis kategori baru"
-              onSelect={(selection) => {
-                setSelectedGroupKey(selection.key);
-                setCategoryLabel(selection.label);
-              }}
+              onSelect={handleCategorySelect}
             />
 
             <Text style={styles.label}>Tingkat Hambatan</Text>
@@ -241,7 +277,7 @@ export function CreateReportModal({
               {userLocation && (
                 <AnimatedPressable
                   accessibilityRole="button"
-                  onPress={() => setCustomCoordinates(userLocation)}
+                  onPress={handleUseGps}
                   style={styles.gpsBtn}
                 >
                   <Text style={styles.gpsBtnText}>Gunakan GPS Saya</Text>
@@ -274,7 +310,7 @@ export function CreateReportModal({
                 <Image source={{ uri: photoUri }} style={styles.previewImage} />
                 <AnimatedPressable
                   accessibilityRole="button"
-                  onPress={() => setPhotoUri(null)}
+                  onPress={handleRemovePhoto}
                   style={styles.removePhotoBtn}
                 >
                   <Text style={styles.removePhotoText}>Hapus Foto</Text>
@@ -295,6 +331,8 @@ export function CreateReportModal({
     </Modal>
   );
 }
+
+export const CreateReportModal = React.memo(CreateReportModalInner);
 
 const styles = StyleSheet.create({
   backdrop: {

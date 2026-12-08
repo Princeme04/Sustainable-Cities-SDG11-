@@ -7,7 +7,7 @@ import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
  * Responsive Reanimated skeleton loader displayed while the map canvas
  * and initial GPS/report state are preparing.
  */
-export function MapLoadingSkeleton() {
+function MapLoadingSkeletonInner() {
   const { isLandscape, isTablet } = useResponsiveLayout();
 
   return (
@@ -52,6 +52,8 @@ export function MapLoadingSkeleton() {
     </View>
   );
 }
+
+export const MapLoadingSkeleton = React.memo(MapLoadingSkeletonInner);
 
 const styles = StyleSheet.create({
   container: {

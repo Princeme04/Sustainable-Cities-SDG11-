@@ -35,7 +35,6 @@ const DEFAULT_SEARCH_QUERY: ReportSearchQuery = {
 
 const querySubject = new BehaviorSubject<ReportSearchQuery>(DEFAULT_SEARCH_QUERY);
 const reportsSubject = new BehaviorSubject<CivicReport[]>([]);
-const resultSubject = new BehaviorSubject<CivicReport[]>([]);
 
 /**
  * Normalizes user search text for case-insensitive matching.
@@ -136,10 +135,6 @@ const activeSearchPipeline$ = createReportSearchPipeline(
   reportsSubject.asObservable(),
 );
 
-activeSearchPipeline$.subscribe((filteredReports) => {
-  resultSubject.next(filteredReports);
-});
-
 export const reportSearch = {
   publishQuery(query: ReportSearchQuery): void {
     querySubject.next({
@@ -175,15 +170,18 @@ export const reportSearch = {
   },
 
   getCurrentResults(): CivicReport[] {
-    return resultSubject.getValue();
+    return filterReportsByQuery(
+      reportsSubject.getValue(),
+      querySubject.getValue(),
+    );
   },
 
   asObservable(): Observable<CivicReport[]> {
-    return resultSubject.asObservable();
+    return activeSearchPipeline$;
   },
 
   subscribe(listener: (reports: CivicReport[]) => void): () => void {
-    const subscription = resultSubject.subscribe(listener);
+    const subscription = activeSearchPipeline$.subscribe(listener);
     return () => subscription.unsubscribe();
   },
 };

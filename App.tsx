@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -30,6 +30,9 @@ function AppShell() {
     });
   }, [hydrateIdentityFromVault, hydrateOfflineReports]);
 
+  const handleSelectMap = useCallback(() => setScreen('map'), []);
+  const handleSelectPrivacy = useCallback(() => setScreen('privacy'), []);
+
   return (
     <View style={styles.container}>
       <View
@@ -46,7 +49,7 @@ function AppShell() {
         <AnimatedPressable
           accessibilityRole="tab"
           accessibilityState={{ selected: screen === 'map' }}
-          onPress={() => setScreen('map')}
+          onPress={handleSelectMap}
           style={[styles.tab, screen === 'map' && styles.activeTab]}
         >
           <Text style={[styles.tabText, screen === 'map' && styles.activeText]}>
@@ -56,7 +59,7 @@ function AppShell() {
         <AnimatedPressable
           accessibilityRole="tab"
           accessibilityState={{ selected: screen === 'privacy' }}
-          onPress={() => setScreen('privacy')}
+          onPress={handleSelectPrivacy}
           style={[styles.tab, screen === 'privacy' && styles.activeTab]}
         >
           <Text style={[styles.tabText, screen === 'privacy' && styles.activeText]}>

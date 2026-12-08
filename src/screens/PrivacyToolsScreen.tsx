@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -26,6 +26,7 @@ import {
 } from '../store/useCivicStore';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
 import { SkeletonBox } from '../components/ui/SkeletonBox';
+import { MALANG_CENTER } from '../constants/map';
 
 export default function PrivacyToolsScreen() {
   const insets = useSafeAreaInsets();
@@ -58,21 +59,46 @@ export default function PrivacyToolsScreen() {
   const [isBusy, setIsBusy] = useState(false);
 
   const refreshSavedDocs = useCallback(async () => {
-    const docs = await offlineFiles.readReports();
-    setSavedDocs(docs);
+    try {
+      const docs = await offlineFiles.readReports();
+      setSavedDocs(docs);
+    } catch {
+      setStatus('Gagal memuat daftar dokumen lokal.');
+    }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    void offlineFiles.readReports().then((docs) => {
-      if (!cancelled) setSavedDocs(docs);
-    });
+    void offlineFiles
+      .readReports()
+      .then((docs) => {
+        if (!cancelled) setSavedDocs(docs);
+      })
+      .catch(() => {
+        if (!cancelled) setSavedDocs([]);
+      });
     return () => {
       cancelled = true;
     };
   }, [reportsCount, pendingSyncCount]);
 
-  const handleRegisterIdentity = async () => {
+  const handleFullNameChange = useCallback(
+    (value: string) => {
+      clearError();
+      setFullName(value);
+    },
+    [clearError],
+  );
+
+  const handleRawNikChange = useCallback(
+    (value: string) => {
+      clearError();
+      setRawNik(value.replace(/[^0-9]/g, ''));
+    },
+    [clearError],
+  );
+
+  const handleRegisterIdentity = useCallback(async () => {
     clearError();
     const ok = await registerIdentity(fullName, rawNik);
     if (ok) {
@@ -80,9 +106,9 @@ export default function PrivacyToolsScreen() {
       setRawNik('');
       setStatus('Identitas pelapor terverifikasi dan disimpan ke Keychain/Keystore.');
     }
-  };
+  }, [clearError, fullName, rawNik, registerIdentity]);
 
-  const handlePurgeVault = () => {
+  const handlePurgeVault = useCallback(() => {
     Alert.alert(
       'Hapus Kredensial?',
       'Token sesi dan NIK terenkripsi akan dihapus permanen dari perangkat ini.',
@@ -92,44 +118,52 @@ export default function PrivacyToolsScreen() {
           text: 'Hapus',
           style: 'destructive',
           onPress: () => {
-            void logout().then(() => {
-              setStatus('Vault berhasil dibersihkan dari perangkat.');
-            });
+            void logout()
+              .then(() => {
+                setStatus('Vault berhasil dibersihkan dari perangkat.');
+              })
+              .catch(() => {
+                setStatus('Gagal membersihkan vault perangkat.');
+              });
           },
         },
       ],
     );
-  };
+  }, [logout]);
 
-  const handleManualSync = async () => {
+  const handleManualSync = useCallback(async () => {
     if (isOfflineMode) {
       Alert.alert('Mode Offline Aktif', 'Matikan Mode Offline untuk menyinkronkan antrean.');
       return;
     }
-    const summary = await flushOfflineQueue();
-    await refreshSavedDocs();
-    if (summary.syncedIds.length > 0) {
-      setStatus(`${summary.syncedIds.length} laporan berhasil disinkronkan.`);
-    } else if (summary.remainingCount === 0) {
-      setStatus('Semua laporan sudah tersinkron.');
-    } else {
-      setStatus('Sinkronisasi ditunda. Periksa koneksi jaringan.');
+    try {
+      const summary = await flushOfflineQueue();
+      await refreshSavedDocs();
+      if (summary.syncedIds.length > 0) {
+        setStatus(`${summary.syncedIds.length} laporan berhasil disinkronkan.`);
+      } else if (summary.remainingCount === 0) {
+        setStatus('Semua laporan sudah tersinkron.');
+      } else {
+        setStatus('Sinkronisasi ditunda. Periksa koneksi jaringan.');
+      }
+    } catch {
+      setStatus('Sinkronisasi gagal dijalankan. Coba lagi nanti.');
     }
-  };
+  }, [flushOfflineQueue, isOfflineMode, refreshSavedDocs]);
 
-  const pickPhotoReport = async () => {
+  const pickPhotoReport = useCallback(async () => {
     const permission = await justInTimePermissions.requestCamera();
     if (permission !== 'granted') {
       Alert.alert('Izin kamera diperlukan', 'Izinkan kamera saat mengambil foto laporan.');
       return;
     }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (result.canceled || !result.assets[0]) return;
     setIsBusy(true);
     try {
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+      if (result.canceled || !result.assets[0]) return;
       const asset = result.assets[0];
       const uri = await offlineFiles.importMedia(asset.uri, asset.fileName ?? 'laporan.jpg');
-      const coords = userLocation ?? { latitude: -7.9666, longitude: 112.6326 };
+      const coords = userLocation ?? MALANG_CENTER;
       const now = Date.now();
       enqueueOfflineReport({
         id: `rpt-cam-${now}`,
@@ -150,15 +184,16 @@ export default function PrivacyToolsScreen() {
       await refreshSavedDocs();
       setStatus('Foto laporan disimpan ke folder privat dan ditambahkan ke peta.');
     } catch {
-      setStatus('Foto gagal disalin ke penyimpanan lokal.');
+      setStatus('Kamera tidak tersedia atau foto gagal disalin ke penyimpanan lokal.');
     } finally {
       setIsBusy(false);
     }
-  };
+  }, [enqueueOfflineReport, refreshSavedDocs, userLocation]);
 
-  const maskedTokenPreview = reporterIdentity
-    ? `${reporterIdentity.authToken.slice(0, 12)}••••`
-    : '';
+  const maskedTokenPreview = useMemo(
+    () => (reporterIdentity ? `${reporterIdentity.authToken.slice(0, 12)}••••` : ''),
+    [reporterIdentity],
+  );
 
   return (
     <KeyboardAvoidingView
@@ -217,10 +252,7 @@ export default function PrivacyToolsScreen() {
                     <Text style={styles.label}>Nama Lengkap</Text>
                     <TextInput
                       value={fullName}
-                      onChangeText={(value) => {
-                        clearError();
-                        setFullName(value);
-                      }}
+                      onChangeText={handleFullNameChange}
                       placeholder="Masukkan nama lengkap"
                       placeholderTextColor="#94A3B8"
                       style={styles.input}
@@ -232,10 +264,7 @@ export default function PrivacyToolsScreen() {
                     <Text style={styles.label}>NIK (16 digit angka)</Text>
                     <TextInput
                       value={rawNik}
-                      onChangeText={(value) => {
-                        clearError();
-                        setRawNik(value.replace(/[^0-9]/g, ''));
-                      }}
+                      onChangeText={handleRawNikChange}
                       placeholder="3573xxxxxxxxxxxx"
                       placeholderTextColor="#94A3B8"
                       keyboardType="number-pad"

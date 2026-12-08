@@ -10,7 +10,7 @@ interface PermissionDeniedBannerProps {
  * Non-blocking banner displayed when location permission is denied
  * or restricted. The map still renders with fallback coordinates.
  */
-export function PermissionDeniedBanner({ status }: PermissionDeniedBannerProps) {
+function PermissionDeniedBannerInner({ status }: PermissionDeniedBannerProps) {
   const message =
     status === 'denied'
       ? 'Location permission denied. Showing default area.'
@@ -22,6 +22,8 @@ export function PermissionDeniedBanner({ status }: PermissionDeniedBannerProps) 
     </Animated.View>
   );
 }
+
+export const PermissionDeniedBanner = React.memo(PermissionDeniedBannerInner);
 
 const styles = StyleSheet.create({
   banner: {

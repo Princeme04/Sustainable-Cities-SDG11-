@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { StyleSheet, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
+  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -20,7 +21,7 @@ interface SkeletonBoxProps {
 /**
  * UI-thread pulsing skeleton placeholder powered by react-native-reanimated.
  */
-export function SkeletonBox({
+function SkeletonBoxInner({
   width = '100%',
   height,
   borderRadius = 10,
@@ -32,14 +33,20 @@ export function SkeletonBox({
   useEffect(() => {
     if (reduceMotion) return;
 
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0.95, { duration: 750, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.45, { duration: 750, easing: Easing.inOut(Easing.ease) }),
+    opacity.set(
+      withRepeat(
+        withSequence(
+          withTiming(0.95, { duration: 750, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.45, { duration: 750, easing: Easing.inOut(Easing.ease) }),
+        ),
+        -1,
+        false,
       ),
-      -1,
-      false,
     );
+
+    return () => {
+      cancelAnimation(opacity);
+    };
   }, [opacity, reduceMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -59,6 +66,8 @@ export function SkeletonBox({
     />
   );
 }
+
+export const SkeletonBox = React.memo(SkeletonBoxInner);
 
 const styles = StyleSheet.create({
   box: {

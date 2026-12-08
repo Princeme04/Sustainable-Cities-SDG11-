@@ -21,7 +21,7 @@ function formatDistance(meters: number): string {
  * Bottom HUD card showing the nearest civic report and its
  * real-time Haversine distance from the user's location.
  */
-export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDProps) {
+function NearestReportHUDInner({ report, distanceMeters }: NearestReportHUDProps) {
   const insets = useSafeAreaInsets();
   const { isLandscape } = useResponsiveLayout();
 
@@ -62,6 +62,24 @@ export function NearestReportHUD({ report, distanceMeters }: NearestReportHUDPro
     </View>
   );
 }
+
+function areNearestHudPropsEqual(
+  prev: NearestReportHUDProps,
+  next: NearestReportHUDProps,
+): boolean {
+  return (
+    prev.report.id === next.report.id &&
+    prev.report.title === next.report.title &&
+    prev.report.category === next.report.category &&
+    prev.report.severity === next.report.severity &&
+    Math.round(prev.distanceMeters) === Math.round(next.distanceMeters)
+  );
+}
+
+export const NearestReportHUD = React.memo(
+  NearestReportHUDInner,
+  areNearestHudPropsEqual,
+);
 
 const styles = StyleSheet.create({
   card: {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -34,7 +34,7 @@ interface CategoryDropdownProps {
 /**
  * Dynamic dropdown list displaying related category groups derived from live reports.
  */
-export function CategoryDropdown({
+function CategoryDropdownInner({
   groups,
   selectedKey,
   selectedLabel,
@@ -55,12 +55,18 @@ export function CategoryDropdown({
       ? `Semua Hambatan (${allCount})`
       : selectedLabel ?? activeGroup?.label ?? placeholder;
 
-  const handleChoose = (selection: CategorySelection) => {
-    setOpen(false);
-    onSelect(selection);
-  };
+  const handleOpen = useCallback(() => setOpen(true), []);
+  const handleClose = useCallback(() => setOpen(false), []);
 
-  const handleApplyCustom = () => {
+  const handleChoose = useCallback(
+    (selection: CategorySelection) => {
+      setOpen(false);
+      onSelect(selection);
+    },
+    [onSelect],
+  );
+
+  const handleApplyCustom = useCallback(() => {
     const trimmed = customText.trim();
     if (!trimmed) return;
     setCustomText('');
@@ -70,14 +76,14 @@ export function CategoryDropdown({
       label: trimmed,
       rawCategories: [trimmed],
     });
-  };
+  }, [customText, onSelect]);
 
   return (
     <>
       <AnimatedPressable
         accessibilityRole="button"
         accessibilityLabel="Buka daftar kategori hambatan"
-        onPress={() => setOpen(true)}
+        onPress={handleOpen}
         style={styles.trigger}
       >
         <Text style={styles.triggerText} numberOfLines={1}>
@@ -90,9 +96,9 @@ export function CategoryDropdown({
         visible={open}
         transparent
         animationType="fade"
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={handleClose}
       >
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={handleClose}>
           <Animated.View
             entering={FadeIn.duration(160)}
             style={[
@@ -108,7 +114,7 @@ export function CategoryDropdown({
                 <Text style={styles.menuTitle}>Kelompok Hambatan</Text>
                 <AnimatedPressable
                   accessibilityRole="button"
-                  onPress={() => setOpen(false)}
+                  onPress={handleClose}
                   style={styles.closeBtn}
                 >
                   <Text style={styles.closeText}>Tutup</Text>
@@ -224,6 +230,8 @@ export function CategoryDropdown({
     </>
   );
 }
+
+export const CategoryDropdown = React.memo(CategoryDropdownInner);
 
 const styles = StyleSheet.create({
   trigger: {

@@ -58,9 +58,9 @@ export function toCivicReport(doc: OfflineReportDocument): CivicReport | null {
 /** Persists non-secret report drafts and media in the app's private Documents sandbox. */
 export const offlineFiles = {
   async readReports(): Promise<OfflineReportDocument[]> {
-    await ensureDirectory();
-    if (!metadataFile.exists) return [];
     try {
+      await ensureDirectory();
+      if (!metadataFile.exists) return [];
       const parsed: unknown = JSON.parse(await metadataFile.text());
       return Array.isArray(parsed) ? (parsed as OfflineReportDocument[]) : [];
     } catch {
