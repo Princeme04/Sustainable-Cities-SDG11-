@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -13,6 +12,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from './AnimatedPressable';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import type { CategoryGroup } from '../../utils/categoryGrouping';
+
+const MIN_SCROLL_HEIGHT = 190;
+const MAX_SCROLL_HEIGHT = 400;
+const VIEWPORT_HEIGHT_RATIO = 0.54;
 
 interface CategorySelection {
   key: string;
@@ -26,13 +29,14 @@ interface CategoryDropdownProps {
   selectedLabel?: string;
   includeAllOption?: boolean;
   allCount?: number;
-  allowCustomInput?: boolean;
+  showCounts?: boolean;
+  menuTitle?: string;
   placeholder?: string;
   onSelect: (selection: CategorySelection) => void;
 }
 
 /**
- * Dynamic dropdown list displaying related category groups derived from live reports.
+ * Predefined category selector modal with a conflict-free scrollable panel.
  */
 export function CategoryDropdown({
   groups,
@@ -40,36 +44,29 @@ export function CategoryDropdown({
   selectedLabel,
   includeAllOption = false,
   allCount = 0,
-  allowCustomInput = false,
+  showCounts = true,
+  menuTitle = 'Pilih Kategori Hambatan',
   placeholder = 'Pilih kategori hambatan',
   onSelect,
 }: CategoryDropdownProps) {
   const [open, setOpen] = useState(false);
-  const [customText, setCustomText] = useState('');
   const insets = useSafeAreaInsets();
-  const { contentMaxWidth } = useResponsiveLayout();
+  const { height, contentMaxWidth } = useResponsiveLayout();
 
-  const activeGroup = groups.find((g) => g.key === selectedKey);
+  const activeGroup = groups.find((group) => group.key === selectedKey);
   const triggerText =
     selectedKey === 'ALL'
       ? `Semua Hambatan (${allCount})`
       : selectedLabel ?? activeGroup?.label ?? placeholder;
 
+  const scrollMaxHeight = Math.max(
+    MIN_SCROLL_HEIGHT,
+    Math.min(Math.round(height * VIEWPORT_HEIGHT_RATIO), MAX_SCROLL_HEIGHT),
+  );
+
   const handleChoose = (selection: CategorySelection) => {
     setOpen(false);
     onSelect(selection);
-  };
-
-  const handleApplyCustom = () => {
-    const trimmed = customText.trim();
-    if (!trimmed) return;
-    setCustomText('');
-    setOpen(false);
-    onSelect({
-      key: trimmed.toLowerCase(),
-      label: trimmed,
-      rawCategories: [trimmed],
-    });
   };
 
   return (
@@ -80,7 +77,13 @@ export function CategoryDropdown({
         onPress={() => setOpen(true)}
         style={styles.trigger}
       >
-        <Text style={styles.triggerText} numberOfLines={1}>
+        <Text
+          style={[
+            styles.triggerText,
+            !selectedKey && !selectedLabel && styles.triggerPlaceholder,
+          ]}
+          numberOfLines={1}
+        >
           {triggerText}
         </Text>
         <Text style={styles.chevron}>▾</Text>
@@ -92,134 +95,141 @@ export function CategoryDropdown({
         animationType="fade"
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+        <View style={styles.backdropRoot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tutup panel pilihan kategori"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpen(false)}
+          />
+
           <Animated.View
             entering={FadeIn.duration(160)}
             style={[
               styles.menuCard,
               {
                 maxWidth: Math.min(contentMaxWidth, 460),
+                marginTop: Math.max(insets.top, 16),
                 marginBottom: Math.max(insets.bottom, 16),
               },
             ]}
           >
-            <Pressable onPress={(e) => e.stopPropagation()}>
-              <View style={styles.menuHeader}>
-                <Text style={styles.menuTitle}>Kelompok Hambatan</Text>
-                <AnimatedPressable
-                  accessibilityRole="button"
-                  onPress={() => setOpen(false)}
-                  style={styles.closeBtn}
-                >
-                  <Text style={styles.closeText}>Tutup</Text>
-                </AnimatedPressable>
+            <View style={styles.menuHeader}>
+              <View>
+                <Text style={styles.menuTitle}>{menuTitle}</Text>
+                <Text style={styles.menuSubtitle}>
+                  Geser daftar untuk melihat semua kategori ({groups.length})
+                </Text>
               </View>
-
-              <ScrollView
-                style={styles.optionsScroll}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
+              <AnimatedPressable
+                accessibilityRole="button"
+                onPress={() => setOpen(false)}
+                style={styles.closeBtn}
               >
-                {includeAllOption && (
+                <Text style={styles.closeText}>Tutup</Text>
+              </AnimatedPressable>
+            </View>
+
+            <ScrollView
+              style={[styles.optionsScroll, { maxHeight: scrollMaxHeight }]}
+              contentContainerStyle={styles.optionsScrollContent}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              keyboardShouldPersistTaps="handled"
+              bounces
+            >
+              {includeAllOption && (
+                <AnimatedPressable
+                  scaleTo={0.99}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedKey === 'ALL' }}
+                  onPress={() =>
+                    handleChoose({
+                      key: 'ALL',
+                      label: `Semua Hambatan (${allCount})`,
+                      rawCategories: [],
+                    })
+                  }
+                  style={[
+                    styles.optionRow,
+                    selectedKey === 'ALL' && styles.optionRowActive,
+                  ]}
+                >
+                  <View style={styles.optionTextCol}>
+                    <Text
+                      style={[
+                        styles.optionTitle,
+                        selectedKey === 'ALL' && styles.optionTitleActive,
+                      ]}
+                    >
+                      Semua Hambatan
+                    </Text>
+                    <Text style={styles.optionSub}>
+                      Tampilkan seluruh kategori laporan di peta
+                    </Text>
+                  </View>
+                  {showCounts && (
+                    <View style={styles.countBadge}>
+                      <Text style={styles.countBadgeText}>{allCount}</Text>
+                    </View>
+                  )}
+                </AnimatedPressable>
+              )}
+
+              {groups.map((group) => {
+                const isActive = selectedKey === group.key;
+
+                return (
                   <AnimatedPressable
+                    key={group.key}
+                    scaleTo={0.99}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
                     onPress={() =>
                       handleChoose({
-                        key: 'ALL',
-                        label: `Semua Hambatan (${allCount})`,
-                        rawCategories: [],
+                        key: group.key,
+                        label: group.label,
+                        rawCategories: group.rawCategories,
                       })
                     }
-                    style={[
-                      styles.optionRow,
-                      selectedKey === 'ALL' && styles.optionRowActive,
-                    ]}
+                    style={[styles.optionRow, isActive && styles.optionRowActive]}
                   >
                     <View style={styles.optionTextCol}>
                       <Text
                         style={[
                           styles.optionTitle,
-                          selectedKey === 'ALL' && styles.optionTitleActive,
+                          isActive && styles.optionTitleActive,
                         ]}
                       >
-                        Semua Hambatan
+                        {group.label}
+                      </Text>
+                      <Text style={styles.optionSub} numberOfLines={2}>
+                        {group.description}
                       </Text>
                     </View>
-                    <View style={styles.countBadge}>
-                      <Text style={styles.countBadgeText}>{allCount}</Text>
-                    </View>
-                  </AnimatedPressable>
-                )}
-
-                {groups.map((group) => {
-                  const isActive = selectedKey === group.key;
-                  const subItems =
-                    group.rawCategories.length > 1
-                      ? group.rawCategories.join(' · ')
-                      : null;
-
-                  return (
-                    <AnimatedPressable
-                      key={group.key}
-                      accessibilityRole="button"
-                      onPress={() =>
-                        handleChoose({
-                          key: group.key,
-                          label: group.rawCategories[0],
-                          rawCategories: group.rawCategories,
-                        })
-                      }
-                      style={[styles.optionRow, isActive && styles.optionRowActive]}
-                    >
-                      <View style={styles.optionTextCol}>
+                    {showCounts && (
+                      <View
+                        style={[
+                          styles.countBadge,
+                          isActive && styles.countBadgeActive,
+                        ]}
+                      >
                         <Text
                           style={[
-                            styles.optionTitle,
-                            isActive && styles.optionTitleActive,
+                            styles.countBadgeText,
+                            isActive && styles.countBadgeTextActive,
                           ]}
                         >
-                          {group.label}
+                          {group.count}
                         </Text>
-                        {subItems && (
-                          <Text style={styles.optionSub} numberOfLines={2}>
-                            Termasuk: {subItems}
-                          </Text>
-                        )}
                       </View>
-                      <View style={styles.countBadge}>
-                        <Text style={styles.countBadgeText}>{group.count}</Text>
-                      </View>
-                    </AnimatedPressable>
-                  );
-                })}
-              </ScrollView>
-
-              {allowCustomInput && (
-                <View style={styles.customBox}>
-                  <Text style={styles.customLabel}>Atau tulis kategori baru:</Text>
-                  <View style={styles.customRow}>
-                    <TextInput
-                      value={customText}
-                      onChangeText={setCustomText}
-                      placeholder="Contoh: Penerangan Jalan"
-                      placeholderTextColor="#94A3B8"
-                      style={styles.customInput}
-                      returnKeyType="done"
-                      onSubmitEditing={handleApplyCustom}
-                    />
-                    <AnimatedPressable
-                      accessibilityRole="button"
-                      onPress={handleApplyCustom}
-                      style={styles.customBtn}
-                    >
-                      <Text style={styles.customBtnText}>Pakai</Text>
-                    </AnimatedPressable>
-                  </View>
-                </View>
-              )}
-            </Pressable>
+                    )}
+                  </AnimatedPressable>
+                );
+              })}
+            </ScrollView>
           </Animated.View>
-        </Pressable>
+        </View>
       </Modal>
     </>
   );
@@ -230,7 +240,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 40,
+    height: 42,
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
@@ -244,23 +254,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#0F172A',
   },
+  triggerPlaceholder: {
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
   chevron: {
     fontSize: 13,
     color: '#475569',
   },
-  backdrop: {
+  backdropRoot: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
   },
   menuCard: {
     width: '100%',
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
-    padding: 16,
-    maxHeight: '75%',
+    paddingTop: 16,
+    paddingBottom: 12,
+    paddingHorizontal: 16,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.18,
@@ -271,16 +286,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    gap: 10,
+    marginBottom: 12,
   },
   menuTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
   },
+  menuSubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
   closeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 10,
     backgroundColor: '#F1F5F9',
   },
@@ -290,7 +311,12 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
   optionsScroll: {
-    maxHeight: 280,
+    flexGrow: 0,
+  },
+  optionsScrollContent: {
+    paddingRight: 4,
+    paddingBottom: 4,
+    gap: 7,
   },
   optionRow: {
     flexDirection: 'row',
@@ -299,7 +325,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
-    marginBottom: 6,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
@@ -334,48 +359,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  countBadgeActive: {
+    backgroundColor: '#99F6E4',
+  },
   countBadgeText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#334155',
   },
-  customBox: {
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-  },
-  customLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-    marginBottom: 6,
-  },
-  customRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  customInput: {
-    flex: 1,
-    height: 40,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    color: '#0F172A',
-    backgroundColor: '#F8FAFC',
-  },
-  customBtn: {
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: '#0F766E',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  customBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
+  countBadgeTextActive: {
+    color: '#0F766E',
   },
 });

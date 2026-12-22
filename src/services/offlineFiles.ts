@@ -20,6 +20,8 @@ export interface OfflineReportDocument {
   severity?: SeverityLevel;
   coordinates?: Coordinates;
   syncStatus?: SyncStatus;
+  isAnonymous?: boolean;
+  reporterLabel?: string;
   watermarkMetadata?: WatermarkMetadata;
 }
 
@@ -47,6 +49,8 @@ export function toCivicReport(doc: OfflineReportDocument): CivicReport | null {
     photoUri: doc.mediaUri ?? null,
     localVaultUri: doc.mediaUri,
     syncStatus: doc.syncStatus ?? 'PENDING_UPLOAD',
+    isAnonymous: doc.isAnonymous,
+    reporterLabel: doc.reporterLabel,
     watermarkMetadata: doc.watermarkMetadata ?? {
       capturedAt: new Date(doc.createdAt).toISOString(),
       gpsAccuracy: null,

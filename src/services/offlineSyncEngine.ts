@@ -45,6 +45,8 @@ function toOfflineDocument(report: CivicReport): OfflineReportDocument {
     severity: report.severity,
     coordinates: report.coordinates,
     syncStatus: report.syncStatus,
+    isAnonymous: report.isAnonymous,
+    reporterLabel: report.reporterLabel,
     watermarkMetadata: report.watermarkMetadata,
   };
 }

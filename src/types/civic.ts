@@ -48,6 +48,8 @@ export interface CivicReport {
   photoUri: string | null;
   syncStatus: SyncStatus;
   localVaultUri?: string;
+  isAnonymous?: boolean;
+  reporterLabel?: string;
   watermarkMetadata: WatermarkMetadata;
 }
 

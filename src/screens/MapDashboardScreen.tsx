@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Circle, Region } from 'react-native-maps';
+import MapView, { Circle, type MapPressEvent, type Region } from 'react-native-maps';
 import { useCivicStore } from '../store/useCivicStore';
 import { requestLocationForMap } from '../hooks/useLocationTracking';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -35,7 +35,13 @@ const MALANG_FALLBACK: Coordinates = {
 
 const DEFAULT_DELTA = 0.035;
 const FOCUS_DELTA = 0.014;
+const FOCUS_ANIMATION_MS = 350;
+const PICKER_TAP_ANIMATION_MS = 220;
 const SKELETON_FALLBACK_TIMEOUT_MS = 1200;
+const COORDINATE_DECIMALS = 5;
+const MAX_SEARCH_CHIPS = 6;
+const LANDSCAPE_HUD_WIDTH = 352;
+const HANDLE_HIT_SLOP = { top: 6, bottom: 14, left: 18, right: 18 };
 
 const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
   MODERATE: 'rgba(255, 193, 7, 0.20)',
@@ -73,19 +79,115 @@ function findNearestReport(
   return { report: nearestReport, distanceMeters: shortestDistance };
 }
 
+/**
+ * Attached pull-tab handle mounted at the center-bottom edge of the filter drawer
+ * with ^ (open -> close) and inverted ^ (closed -> open) chevron indicator.
+ */
+function DrawerToggleHandle({
+  collapsed,
+  hasActiveFilter,
+  isLandscape,
+  onToggle,
+}: {
+  collapsed: boolean;
+  hasActiveFilter: boolean;
+  isLandscape: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <AnimatedPressable
+      scaleTo={0.96}
+      hitSlop={HANDLE_HIT_SLOP}
+      accessibilityRole="button"
+      accessibilityLabel={
+        collapsed ? 'Buka drawer filter pencarian' : 'Tutup drawer filter pencarian'
+      }
+      accessibilityState={{ expanded: !collapsed }}
+      onPress={onToggle}
+      style={[
+        styles.drawerHandle,
+        isLandscape ? styles.drawerHandleLandscape : styles.drawerHandlePortrait,
+      ]}
+    >
+      <View
+        style={[
+          styles.handleChevron,
+          collapsed ? styles.handleChevronDown : styles.handleChevronUp,
+        ]}
+      />
+      {collapsed && hasActiveFilter && <View style={styles.activeFilterDot} />}
+    </AnimatedPressable>
+  );
+}
+
+/**
+ * Full-map interactive coordinate picker overlay with center pin and confirm/cancel controls.
+ */
+function MapCoordinatePickerOverlay({
+  coordinates,
+  bottomInset,
+  onCancel,
+  onConfirm,
+}: {
+  coordinates: Coordinates;
+  bottomInset: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <>
+      <View style={styles.pickerTopCard} pointerEvents="none">
+        <Text style={styles.pickerTopTitle}>Pilih Titik Lokasi Kejadian</Text>
+        <Text style={styles.pickerTopSubtitle}>
+          Geser peta atau ketuk titik lokasi ·{' '}
+          {coordinates.latitude.toFixed(COORDINATE_DECIMALS)},{' '}
+          {coordinates.longitude.toFixed(COORDINATE_DECIMALS)}
+        </Text>
+      </View>
+
+      <View pointerEvents="none" style={styles.mapCenterPinWrap}>
+        <View style={styles.mapPinHead}>
+          <View style={styles.mapPinInnerDot} />
+        </View>
+        <View style={styles.mapPinStem} />
+        <View style={styles.mapPinShadow} />
+      </View>
+
+      <View style={[styles.pickerBottomBar, { bottom: Math.max(bottomInset, 12) + 12 }]}>
+        <AnimatedPressable
+          accessibilityRole="button"
+          accessibilityLabel="Batal memilih titik peta"
+          onPress={onCancel}
+          style={styles.pickerCancelBtn}
+        >
+          <Text style={styles.pickerCancelText}>Batal</Text>
+        </AnimatedPressable>
+
+        <AnimatedPressable
+          accessibilityRole="button"
+          accessibilityLabel="Gunakan titik koordinat ini"
+          onPress={onConfirm}
+          style={styles.pickerConfirmBtn}
+        >
+          <Text style={styles.pickerConfirmText}>Gunakan Titik Ini</Text>
+        </AnimatedPressable>
+      </View>
+    </>
+  );
+}
+
 export default function MapDashboardScreen() {
   const insets = useSafeAreaInsets();
   const { isLandscape, isTablet } = useResponsiveLayout();
 
-  const userLocation = useCivicStore((s) => s.userLocation);
-  const permissionStatus = useCivicStore((s) => s.locationPermissionStatus);
-  const reports = useCivicStore((s) => s.reports);
-  const reportsConnection = useCivicStore((s) => s.reportsConnection);
-  const isOfflineMode = useCivicStore((s) => s.isOfflineMode);
-  const addReport = useCivicStore((s) => s.addReport);
-  const enqueueOfflineReport = useCivicStore((s) => s.enqueueOfflineReport);
-  const setReportsConnection = useCivicStore((s) => s.setReportsConnection);
-  const hazardZones = useCivicStore((s) => s.hazardZones);
+  const userLocation = useCivicStore((state) => state.userLocation);
+  const permissionStatus = useCivicStore((state) => state.locationPermissionStatus);
+  const reports = useCivicStore((state) => state.reports);
+  const isOfflineMode = useCivicStore((state) => state.isOfflineMode);
+  const addReport = useCivicStore((state) => state.addReport);
+  const enqueueOfflineReport = useCivicStore((state) => state.enqueueOfflineReport);
+  const setReportsConnection = useCivicStore((state) => state.setReportsConnection);
+  const hazardZones = useCivicStore((state) => state.hazardZones);
 
   const [searchText, setSearchText] = useState('');
   const [selectedGroupKey, setSelectedGroupKey] = useState('ALL');
@@ -94,6 +196,10 @@ export default function MapDashboardScreen() {
   const [isMapReady, setIsMapReady] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isControlsCollapsed, setIsControlsCollapsed] = useState(false);
+  const [isPickingCoordinates, setIsPickingCoordinates] = useState(false);
+  const [pickedCoordinates, setPickedCoordinates] = useState<Coordinates | null>(null);
+  const [pickerDraftCoordinates, setPickerDraftCoordinates] = useState<Coordinates>(MALANG_FALLBACK);
+  const [isNearestDetailsOpen, setIsNearestDetailsOpen] = useState(false);
 
   const categoryGroups = useMemo(() => groupRelatedCategories(reports), [reports]);
 
@@ -168,13 +274,52 @@ export default function MapDashboardScreen() {
         latitudeDelta: FOCUS_DELTA,
         longitudeDelta: FOCUS_DELTA,
       },
-      350,
+      FOCUS_ANIMATION_MS,
     );
   }, []);
+
+  const handleStartPickFromMap = useCallback((startCoordinates: Coordinates) => {
+    Keyboard.dismiss();
+    setPickerDraftCoordinates(startCoordinates);
+    setIsPickingCoordinates(true);
+    mapRef.current?.animateToRegion(
+      {
+        latitude: startCoordinates.latitude,
+        longitude: startCoordinates.longitude,
+        latitudeDelta: FOCUS_DELTA,
+        longitudeDelta: FOCUS_DELTA,
+      },
+      FOCUS_ANIMATION_MS,
+    );
+  }, []);
+
+  const handleMapPress = useCallback(
+    (event: MapPressEvent) => {
+      if (!isPickingCoordinates) return;
+      const tappedCoordinate = event.nativeEvent.coordinate;
+      setPickerDraftCoordinates(tappedCoordinate);
+      mapRef.current?.animateToRegion(
+        {
+          latitude: tappedCoordinate.latitude,
+          longitude: tappedCoordinate.longitude,
+          latitudeDelta: FOCUS_DELTA,
+          longitudeDelta: FOCUS_DELTA,
+        },
+        PICKER_TAP_ANIMATION_MS,
+      );
+    },
+    [isPickingCoordinates],
+  );
+
+  const handleConfirmPickedCoordinates = useCallback(() => {
+    setPickedCoordinates(pickerDraftCoordinates);
+    setIsPickingCoordinates(false);
+  }, [pickerDraftCoordinates]);
 
   const handleCreateReport = useCallback(
     (newReport: CivicReport) => {
       enqueueOfflineReport(newReport);
+      setPickedCoordinates(null);
       setIsCreateModalOpen(false);
       focusReportOnMap(newReport);
     },
@@ -235,15 +380,9 @@ export default function MapDashboardScreen() {
 
   const hasActiveFilter = searchText.trim().length > 0 || selectedGroupKey !== 'ALL';
 
-  const connectionLabel = isOfflineMode
+  const offlineStatusLabel = isOfflineMode
     ? '○ Mode Offline Aktif · laporan disimpan lokal'
-    : reportsConnection === 'live'
-      ? '● Live WebSocket'
-      : reportsConnection === 'simulated'
-        ? '● Live Stream (Simulasi Real-Time)'
-        : reportsConnection === 'connecting'
-          ? '◌ Menghubungkan… · laporan tersimpan tetap tersedia'
-          : '○ Offline · menampilkan laporan tersimpan';
+    : null;
 
   const controlsContent = (
     <>
@@ -275,6 +414,7 @@ export default function MapDashboardScreen() {
             selectedKey={selectedGroupKey}
             includeAllOption
             allCount={reports.length}
+            menuTitle="Filter Kategori Hambatan"
             onSelect={(selection) => {
               setSelectedGroupKey(selection.key);
               setSelectedCategories(selection.rawCategories);
@@ -283,9 +423,13 @@ export default function MapDashboardScreen() {
         </View>
 
         <View style={styles.metaRow}>
-          <Text style={styles.connectionText} numberOfLines={1}>
-            {connectionLabel}
-          </Text>
+          {offlineStatusLabel ? (
+            <Text style={styles.connectionText} numberOfLines={1}>
+              {offlineStatusLabel}
+            </Text>
+          ) : (
+            <View />
+          )}
           <Text style={styles.countText}>
             {filteredReports.length}/{reports.length} laporan
           </Text>
@@ -319,7 +463,7 @@ export default function MapDashboardScreen() {
                   isLandscape ? styles.resultsListVertical : styles.resultsListHorizontal
                 }
               >
-                {filteredReports.slice(0, 6).map((item) => (
+                {filteredReports.slice(0, MAX_SEARCH_CHIPS).map((item) => (
                   <AnimatedPressable
                     key={item.id}
                     accessibilityRole="button"
@@ -333,7 +477,8 @@ export default function MapDashboardScreen() {
                       {item.title}
                     </Text>
                     <Text style={styles.resultMeta} numberOfLines={1}>
-                      {SEVERITY_META[item.severity].label} · {item.syncStatus === 'PENDING_UPLOAD' ? 'Antre Sync' : 'Tersinkron'}
+                      {SEVERITY_META[item.severity].label} ·{' '}
+                      {item.syncStatus === 'PENDING_UPLOAD' ? 'Antre Sync' : 'Tersinkron'}
                     </Text>
                   </AnimatedPressable>
                 ))}
@@ -382,6 +527,7 @@ export default function MapDashboardScreen() {
     >
       <View style={[styles.responsiveShell, isLandscape && styles.responsiveShellLandscape]}>
         {!isControlsCollapsed &&
+          !isPickingCoordinates &&
           (isLandscape ? (
             <ScrollView
               style={[
@@ -399,10 +545,13 @@ export default function MapDashboardScreen() {
             </ScrollView>
           ) : (
             <View
-              style={{
-                paddingLeft: insets.left,
-                paddingRight: insets.right,
-              }}
+              style={[
+                styles.topDrawer,
+                {
+                  paddingLeft: insets.left,
+                  paddingRight: insets.right,
+                },
+              ]}
             >
               {controlsContent}
             </View>
@@ -416,61 +565,87 @@ export default function MapDashboardScreen() {
             showsUserLocation={!isPermissionDenied}
             showsMyLocationButton
             onMapReady={handleMapReady}
+            onPress={handleMapPress}
+            onRegionChangeComplete={(region) => {
+              if (isPickingCoordinates) {
+                setPickerDraftCoordinates({
+                  latitude: region.latitude,
+                  longitude: region.longitude,
+                });
+              }
+            }}
           >
             {renderedHazardZones}
             {renderedMarkers}
           </MapView>
 
-          <AnimatedPressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              isControlsCollapsed ? 'Tampilkan panel pencarian' : 'Sembunyikan panel pencarian'
-            }
-            accessibilityState={{ expanded: !isControlsCollapsed }}
-            onPress={() => {
-              if (!isControlsCollapsed) Keyboard.dismiss();
-              setIsControlsCollapsed((collapsed) => !collapsed);
-            }}
-            style={[
-              styles.controlsToggle,
-              { right: Math.max(insets.right, 16) },
-            ]}
-          >
-            <Text style={styles.controlsToggleText}>
-              {isControlsCollapsed ? 'Tampilkan filter' : 'Sembunyikan filter'}
-            </Text>
-          </AnimatedPressable>
-
-          <AnimatedPressable
-            accessibilityRole="button"
-            accessibilityLabel="Buat laporan baru"
-            onPress={() => setIsCreateModalOpen(true)}
-            style={[
-              styles.createFab,
-              {
-                right: Math.max(insets.right, 16),
-                bottom: nearestResult
-                  ? Math.max(insets.bottom, 12) + 86
-                  : Math.max(insets.bottom, 12) + 16,
-              },
-            ]}
-          >
-            <Text style={styles.createFabText}>+ Lapor</Text>
-          </AnimatedPressable>
-
-          {nearestResult && (
-            <NearestReportHUD
-              report={nearestResult.report}
-              distanceMeters={nearestResult.distanceMeters}
+          {!isPickingCoordinates && (
+            <DrawerToggleHandle
+              collapsed={isControlsCollapsed}
+              hasActiveFilter={hasActiveFilter}
+              isLandscape={isLandscape}
+              onToggle={() => {
+                if (!isControlsCollapsed) Keyboard.dismiss();
+                setIsControlsCollapsed((collapsed) => !collapsed);
+              }}
             />
+          )}
+
+          {isPickingCoordinates ? (
+            <MapCoordinatePickerOverlay
+              coordinates={pickerDraftCoordinates}
+              bottomInset={insets.bottom}
+              onCancel={() => setIsPickingCoordinates(false)}
+              onConfirm={handleConfirmPickedCoordinates}
+            />
+          ) : (
+            <View
+              pointerEvents="box-none"
+              style={[
+                styles.bottomOverlay,
+                isLandscape
+                  ? {
+                      right: Math.max(insets.right, 16),
+                      bottom: Math.max(insets.bottom, 12) + 8,
+                      width: LANDSCAPE_HUD_WIDTH,
+                    }
+                  : {
+                      left: Math.max(insets.left, 16),
+                      right: Math.max(insets.right, 16),
+                      bottom: Math.max(insets.bottom, 12) + 8,
+                    },
+              ]}
+            >
+              <AnimatedPressable
+                accessibilityRole="button"
+                accessibilityLabel="Buat laporan baru"
+                onPress={() => setIsCreateModalOpen(true)}
+                style={styles.createFab}
+              >
+                <Text style={styles.createFabText}>+ Lapor</Text>
+              </AnimatedPressable>
+
+              {nearestResult && (
+                <NearestReportHUD
+                  report={nearestResult.report}
+                  distanceMeters={nearestResult.distanceMeters}
+                  expanded={isNearestDetailsOpen}
+                  onToggle={() => setIsNearestDetailsOpen((open) => !open)}
+                  onFocusReport={() => focusReportOnMap(nearestResult.report)}
+                />
+              )}
+            </View>
           )}
         </View>
       </View>
 
       <CreateReportModal
-        visible={isCreateModalOpen}
+        visible={isCreateModalOpen && !isPickingCoordinates}
         initialCoordinates={mapCenter}
         userLocation={userLocation}
+        pickedCoordinates={pickedCoordinates}
+        onPickFromMap={handleStartPickFromMap}
+        onClearPickedCoordinates={() => setPickedCoordinates(null)}
         onClose={() => setIsCreateModalOpen(false)}
         onSubmit={handleCreateReport}
       />
@@ -496,12 +671,19 @@ const styles = StyleSheet.create({
   responsiveShellLandscape: {
     flexDirection: 'row',
   },
+  topDrawer: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#CBD5E1',
+    zIndex: 8,
+  },
   landscapeSidebar: {
     flexGrow: 0,
     flexShrink: 0,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     borderRightWidth: 1,
-    borderRightColor: '#E2E8F0',
+    borderRightColor: '#CBD5E1',
+    zIndex: 8,
   },
   mapContainer: {
     flex: 1,
@@ -509,26 +691,195 @@ const styles = StyleSheet.create({
   map: {
     flex: 1,
   },
-  controlsToggle: {
+  drawerHandle: {
     position: 'absolute',
-    top: 75,
-    zIndex: 10,
-    elevation: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 18,
+    zIndex: 12,
+    elevation: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#CBD5E1',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+  },
+  drawerHandlePortrait: {
+    top: -2,
+    alignSelf: 'center',
+    minWidth: 64,
+    height: 28,
+    paddingTop: 2,
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
+  },
+  drawerHandleLandscape: {
+    left: -2,
+    top: '44%',
+    width: 28,
+    minHeight: 58,
+    paddingLeft: 2,
+    borderWidth: 1,
+    borderLeftWidth: 0,
+    borderTopRightRadius: 14,
+    borderBottomRightRadius: 14,
+  },
+  handleChevron: {
+    width: 9,
+    height: 9,
+    borderTopWidth: 2.2,
+    borderLeftWidth: 2.2,
+    borderColor: '#0F766E',
+  },
+  handleChevronUp: {
+    marginTop: 4,
+    transform: [{ rotate: '45deg' }],
+  },
+  handleChevronDown: {
+    marginBottom: 4,
+    transform: [{ rotate: '225deg' }],
+  },
+  activeFilterDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#0F766E',
+  },
+  bottomOverlay: {
+    position: 'absolute',
+    gap: 10,
+  },
+  createFab: {
+    alignSelf: 'flex-end',
+    backgroundColor: '#0F766E',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 24,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  createFabText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  pickerTopCard: {
+    position: 'absolute',
+    top: 14,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 14,
+    alignItems: 'center',
+    maxWidth: '90%',
+  },
+  pickerTopTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  pickerTopSubtitle: {
+    color: '#CCFBF1',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  mapCenterPinWrap: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    width: 32,
+    height: 44,
+    marginLeft: -16,
+    marginTop: -40,
+    alignItems: 'center',
+  },
+  mapPinHead: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#0F766E',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 5,
+  },
+  mapPinInnerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FFFFFF',
+  },
+  mapPinStem: {
+    width: 3,
+    height: 12,
+    backgroundColor: '#0F766E',
+  },
+  mapPinShadow: {
+    width: 8,
+    height: 4,
+    borderRadius: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+  },
+  pickerBottomBar: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  pickerCancelBtn: {
+    minHeight: 46,
+    paddingHorizontal: 18,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.16,
+    shadowOpacity: 0.14,
     shadowRadius: 4,
+    elevation: 4,
   },
-  controlsToggleText: {
-    color: '#0F766E',
-    fontSize: 12,
+  pickerCancelText: {
+    color: '#334155',
+    fontSize: 13,
     fontWeight: '700',
+  },
+  pickerConfirmBtn: {
+    minHeight: 46,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    backgroundColor: '#0F766E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  pickerConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
   },
   skeletonOverlay: {
     position: 'absolute',
@@ -539,20 +890,19 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   locationPrompt: {
-    backgroundColor: '#FFFFFF',
-    margin: 14,
-    padding: 16,
-    borderRadius: 16,
+    backgroundColor: '#F8FAFC',
+    marginHorizontal: 14,
+    marginBottom: 10,
+    padding: 14,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   searchPanel: {
     paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 8,
+    paddingBottom: 10,
     backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
   },
   searchInputWrap: {
     flexDirection: 'row',
@@ -658,41 +1008,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0F766E',
   },
-  createFab: {
-    position: 'absolute',
-    backgroundColor: '#0F766E',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 24,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  createFabText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
   promptTitle: {
     color: '#0F172A',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
   promptBody: {
     color: '#64748B',
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 5,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
   },
   locationButton: {
     backgroundColor: '#0F766E',
-    height: 42,
+    height: 40,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 12,
+    marginTop: 10,
   },
   locationButtonText: {
     color: '#FFFFFF',
@@ -700,8 +1033,8 @@ const styles = StyleSheet.create({
   },
   fallbackText: {
     color: '#64748B',
-    fontSize: 12,
-    marginTop: 8,
+    fontSize: 11,
+    marginTop: 6,
     textAlign: 'center',
   },
 });

@@ -1,26 +1,98 @@
 import type { CivicReport, SeverityLevel } from '../types/civic';
 
+export interface CategoryDefinition {
+  key: string;
+  label: string;
+  description: string;
+  aliases: readonly string[];
+}
+
 export interface CategoryGroup {
   key: string;
   label: string;
+  description: string;
   rawCategories: string[];
   count: number;
 }
 
-const STOP_WORDS = new Set([
-  'dan',
-  'atau',
-  'di',
-  'ke',
-  'dari',
-  'yang',
-  'and',
-  'or',
-  'of',
-  'the',
-  'in',
-  'on',
-]);
+/**
+ * Canonical SDG-11 urban obstacle, infrastructure, and hazard categories.
+ * Users select exclusively from this predefined catalog.
+ */
+export const CIVIC_CATEGORIES: readonly CategoryDefinition[] = [
+  {
+    key: 'genangan-banjir',
+    label: 'Genangan & Banjir',
+    description: 'Banjir jalan, genangan air tinggi, luapan sungai',
+    aliases: ['Genangan & Banjir', 'Banjir Lokal'],
+  },
+  {
+    key: 'jalan-rusak',
+    label: 'Jalan Rusak & Berlubang',
+    description: 'Jalan berlubang, aspal retak, permukaan jalan ambles',
+    aliases: ['Jalan Rusak & Berlubang', 'Kerusakan Jalan', 'Jalan Ambles'],
+  },
+  {
+    key: 'trotoar-aksesibilitas',
+    label: 'Trotoar & Aksesibilitas',
+    description: 'Trotoar rusak, guiding block atau jalur pejalan kaki terhalang',
+    aliases: ['Trotoar & Aksesibilitas'],
+  },
+  {
+    key: 'drainase-saluran',
+    label: 'Drainase & Saluran Tersumbat',
+    description: 'Selokan mampet, gorong-gorong rusak atau meluap',
+    aliases: ['Drainase & Saluran Tersumbat'],
+  },
+  {
+    key: 'pohon-tumbang',
+    label: 'Pohon Tumbang & Rawan',
+    description: 'Pohon tumbang, dahan patah menghalangi ruang jalan',
+    aliases: ['Pohon Tumbang & Rawan', 'Pohon & Lingkungan'],
+  },
+  {
+    key: 'longsor-lereng',
+    label: 'Longsor & Lereng Rawan',
+    description: 'Tanah longsor, tebing rawan runtuh, tanggul retak',
+    aliases: ['Longsor & Lereng Rawan', 'Longsor & Lereng'],
+  },
+  {
+    key: 'lampu-penerangan',
+    label: 'Lampu Jalan & Penerangan',
+    description: 'PJU padam, jalan gelap rawan kecelakaan malam hari',
+    aliases: ['Lampu Jalan & Penerangan'],
+  },
+  {
+    key: 'rambu-lalu-lintas',
+    label: 'Rambu & Lampu Lalu Lintas',
+    description: 'Lampu lalu lintas mati, rambu roboh, marka jalan pudar',
+    aliases: ['Rambu & Lampu Lalu Lintas'],
+  },
+  {
+    key: 'kabel-utilitas',
+    label: 'Kabel & Utilitas Berbahaya',
+    description: 'Kabel menjuntai rendah, tiang miring, pipa air bocor',
+    aliases: ['Kabel & Utilitas Berbahaya'],
+  },
+  {
+    key: 'sampah-limbah',
+    label: 'Sampah Liar & Limbah',
+    description: 'Tumpukan sampah menutup akses jalan, pencemaran limbah',
+    aliases: ['Sampah Liar & Limbah'],
+  },
+  {
+    key: 'jembatan-fasum',
+    label: 'Jembatan & Fasilitas Umum',
+    description: 'Jembatan rusak, halte atau fasilitas publik berbahaya',
+    aliases: ['Jembatan & Fasilitas Umum', 'Laporan Lapangan', 'Hambatan Umum'],
+  },
+  {
+    key: 'kebakaran-darurat',
+    label: 'Kebakaran & Darurat Kota',
+    description: 'Kebakaran lahan atau bangunan, bahaya darurat ruang publik',
+    aliases: ['Kebakaran & Darurat Kota'],
+  },
+];
 
 export const SEVERITY_META: Record<
   SeverityLevel,
@@ -32,82 +104,46 @@ export const SEVERITY_META: Record<
   CRITICAL: { label: 'Kritis', color: '#EF4444', shortCode: 'K' },
 };
 
+function normalizeKey(raw: string): string {
+  return raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function findMatchingDefinition(raw: string): CategoryDefinition | undefined {
+  const target = normalizeKey(raw);
+  return CIVIC_CATEGORIES.find((definition) =>
+    definition.aliases.some((alias) => normalizeKey(alias) === target),
+  );
+}
+
 /**
- * Formats a raw category string into a clean human-readable label.
+ * Resolves any report category string (including legacy cached values)
+ * into its standardized canonical label.
  */
 export function formatCategoryLabel(raw: string): string {
+  const matched = findMatchingDefinition(raw);
+  if (matched) return matched.label;
+
   const cleaned = raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!cleaned) return 'Umum';
-
-  return cleaned
-    .split(' ')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(' ');
-}
-
-function extractSignificantTokens(raw: string): string[] {
-  return raw
-    .toLowerCase()
-    .replace(/[_-]+/g, ' ')
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length >= 3 && !STOP_WORDS.has(token));
+  return cleaned || CIVIC_CATEGORIES[0].label;
 }
 
 /**
- * Dynamically extracts and groups related categories from live reports
- * based on shared keyword tokens, without any static category definitions.
+ * Builds the complete predefined category list annotated with live report counts.
  */
 export function groupRelatedCategories(reports: CivicReport[]): CategoryGroup[] {
-  const rawCounts = new Map<string, number>();
+  const countsByKey = new Map<string, number>();
 
   for (const report of reports) {
-    const normalized = formatCategoryLabel(report.category);
-    rawCounts.set(normalized, (rawCounts.get(normalized) ?? 0) + 1);
+    const matched = findMatchingDefinition(report.category);
+    const key = matched?.key ?? 'jembatan-fasum';
+    countsByKey.set(key, (countsByKey.get(key) ?? 0) + 1);
   }
 
-  const groups: {
-    tokens: Set<string>;
-    rawCategories: string[];
-    count: number;
-  }[] = [];
-
-  for (const [categoryLabel, count] of rawCounts.entries()) {
-    const tokens = extractSignificantTokens(categoryLabel);
-    const matchingGroup = groups.find((group) =>
-      tokens.some((token) => group.tokens.has(token)),
-    );
-
-    if (matchingGroup) {
-      matchingGroup.rawCategories.push(categoryLabel);
-      matchingGroup.count += count;
-      for (const token of tokens) {
-        matchingGroup.tokens.add(token);
-      }
-    } else {
-      groups.push({
-        tokens: new Set(tokens),
-        rawCategories: [categoryLabel],
-        count,
-      });
-    }
-  }
-
-  return groups
-    .map((group) => {
-      const sortedNames = [...group.rawCategories].sort((a, b) =>
-        a.localeCompare(b),
-      );
-      const primaryLabel =
-        sortedNames.length === 1
-          ? sortedNames[0]
-          : `${sortedNames[0]} (+${sortedNames.length - 1} terkait)`;
-
-      return {
-        key: sortedNames.join('|').toLowerCase(),
-        label: primaryLabel,
-        rawCategories: sortedNames,
-        count: group.count,
-      };
-    })
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  return CIVIC_CATEGORIES.map((definition) => ({
+    key: definition.key,
+    label: definition.label,
+    description: definition.description,
+    rawCategories: [...definition.aliases],
+    count: countsByKey.get(definition.key) ?? 0,
+  }));
 }

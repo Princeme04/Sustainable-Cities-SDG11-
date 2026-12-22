@@ -13,33 +13,143 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import { AnimatedPressable } from '../ui/AnimatedPressable';
 import { CategoryDropdown } from '../ui/CategoryDropdown';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
-import { useCivicReports, useReporterIdentity } from '../../store/useCivicStore';
+import {
+  useCivicReports,
+  useCivicStore,
+  useReporterIdentity,
+} from '../../store/useCivicStore';
 import { groupRelatedCategories, SEVERITY_META } from '../../utils/categoryGrouping';
 import { justInTimePermissions } from '../../services/justInTimePermissions';
 import { offlineFiles } from '../../services/offlineFiles';
 import type {
   CivicReport,
   Coordinates,
+  ReporterIdentity,
   SeverityLevel,
 } from '../../types/civic';
+
+type CoordinateSource = 'default' | 'gps' | 'map';
+
+const MIN_TITLE_LENGTH = 3;
+const COORDINATE_DECIMALS = 5;
+const PHOTO_QUALITY = 0.75;
+const DEFAULT_GPS_ACCURACY_METERS = 4.0;
+const SEVERITIES: SeverityLevel[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 interface CreateReportModalProps {
   visible: boolean;
   initialCoordinates: Coordinates;
   userLocation: Coordinates | null;
+  pickedCoordinates: Coordinates | null;
+  onPickFromMap: (startCoordinates: Coordinates) => void;
+  onClearPickedCoordinates: () => void;
   onClose: () => void;
   onSubmit: (report: CivicReport) => void;
 }
 
-const SEVERITIES: SeverityLevel[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+/**
+ * Fetches fresh foreground GPS coordinates with fallback to the last known fix.
+ */
+async function fetchCurrentDevicePosition(): Promise<{
+  coordinates: Coordinates;
+  accuracy: number | null;
+}> {
+  try {
+    const current = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+    return {
+      coordinates: {
+        latitude: current.coords.latitude,
+        longitude: current.coords.longitude,
+      },
+      accuracy: current.coords.accuracy ?? DEFAULT_GPS_ACCURACY_METERS,
+    };
+  } catch {
+    const lastKnown = await Location.getLastKnownPositionAsync();
+    if (!lastKnown) {
+      throw new Error('LOCATION_UNAVAILABLE');
+    }
+    return {
+      coordinates: {
+        latitude: lastKnown.coords.latitude,
+        longitude: lastKnown.coords.longitude,
+      },
+      accuracy: lastKnown.coords.accuracy ?? null,
+    };
+  }
+}
+
+function getCoordinateSourceLabel(
+  source: CoordinateSource,
+  hasUserLocation: boolean,
+): string {
+  if (source === 'gps') return 'Lokasi GPS sekarang';
+  if (source === 'map') return 'Titik pilihan dari peta';
+  return hasUserLocation ? 'Lokasi perangkat terakhir' : 'Titik tengah peta';
+}
+
+function getAnonymousSubtitle(
+  isAnonymous: boolean,
+  reporterIdentity: ReporterIdentity | null,
+): string {
+  if (isAnonymous) {
+    return 'Aktif — nama & NIK disembunyikan pada laporan ini';
+  }
+  if (reporterIdentity) {
+    return `Nonaktif — kirim sebagai ${reporterIdentity.fullName} (${reporterIdentity.nikMasked})`;
+  }
+  return 'Nonaktif — kirim sebagai warga tanpa lampiran NIK';
+}
+
+function AnonymousToggleButton({
+  isAnonymous,
+  reporterIdentity,
+  onToggle,
+}: {
+  isAnonymous: boolean;
+  reporterIdentity: ReporterIdentity | null;
+  onToggle: () => void;
+}) {
+  return (
+    <AnimatedPressable
+      scaleTo={0.98}
+      accessibilityRole="switch"
+      accessibilityLabel="Kirim secara Anonim"
+      accessibilityState={{ checked: isAnonymous }}
+      onPress={onToggle}
+      style={[
+        styles.anonButton,
+        isAnonymous && styles.anonButtonActive,
+      ]}
+    >
+      <View style={styles.anonTextCol}>
+        <Text style={[styles.anonTitle, isAnonymous && styles.anonTitleActive]}>
+          Kirim secara Anonim
+        </Text>
+        <Text style={styles.anonSubtitle}>
+          {getAnonymousSubtitle(isAnonymous, reporterIdentity)}
+        </Text>
+      </View>
+
+      <View style={[styles.toggleTrack, isAnonymous && styles.toggleTrackActive]}>
+        <View style={[styles.toggleThumb, isAnonymous && styles.toggleThumbActive]} />
+      </View>
+    </AnimatedPressable>
+  );
+}
 
 export function CreateReportModal({
   visible,
   initialCoordinates,
   userLocation,
+  pickedCoordinates,
+  onPickFromMap,
+  onClearPickedCoordinates,
   onClose,
   onSubmit,
 }: CreateReportModalProps) {
@@ -53,24 +163,62 @@ export function CreateReportModal({
   const [selectedGroupKey, setSelectedGroupKey] = useState('');
   const [categoryLabel, setCategoryLabel] = useState('');
   const [severity, setSeverity] = useState<SeverityLevel>('HIGH');
-  const [customCoordinates, setCustomCoordinates] = useState<Coordinates | null>(null);
+  const [gpsFix, setGpsFix] = useState<{
+    coordinates: Coordinates;
+    accuracy: number | null;
+  } | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [isImportingPhoto, setIsImportingPhoto] = useState(false);
+  const [anonymousOverride, setAnonymousOverride] = useState<boolean | null>(null);
 
-  const coordinates = customCoordinates ?? userLocation ?? initialCoordinates;
+  const isAnonymous = anonymousOverride ?? !reporterIdentity;
+  const coordinateSource: CoordinateSource = pickedCoordinates
+    ? 'map'
+    : gpsFix
+      ? 'gps'
+      : 'default';
+  const coordinates =
+    pickedCoordinates ?? gpsFix?.coordinates ?? userLocation ?? initialCoordinates;
+  const gpsAccuracy = pickedCoordinates ? null : (gpsFix?.accuracy ?? null);
 
   const resetForm = () => {
     setTitle('');
     setSelectedGroupKey('');
     setCategoryLabel('');
     setSeverity('HIGH');
-    setCustomCoordinates(null);
+    setGpsFix(null);
     setPhotoUri(null);
+    setAnonymousOverride(null);
+    onClearPickedCoordinates();
   };
 
   const handleClose = () => {
     resetForm();
     onClose();
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setIsLocating(true);
+    try {
+      const permission = await justInTimePermissions.requestLocation();
+      const store = useCivicStore.getState();
+      if (permission !== 'granted') {
+        store.setPermissionStatus(permission);
+        Alert.alert('Izin lokasi diperlukan', 'Aktifkan izin lokasi untuk memakai posisi saat ini.');
+        return;
+      }
+
+      store.setPermissionStatus('granted');
+      const fix = await fetchCurrentDevicePosition();
+      store.setUserLocation(fix.coordinates);
+      onClearPickedCoordinates();
+      setGpsFix(fix);
+    } catch {
+      Alert.alert('Lokasi belum tersedia', 'Pastikan layanan GPS aktif atau pilih titik dari peta.');
+    } finally {
+      setIsLocating(false);
+    }
   };
 
   const importAsset = async (asset: ImagePicker.ImagePickerAsset) => {
@@ -96,7 +244,7 @@ export function CreateReportModal({
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      quality: 0.75,
+      quality: PHOTO_QUALITY,
     });
     if (!result.canceled && result.assets[0]) {
       await importAsset(result.assets[0]);
@@ -106,7 +254,7 @@ export function CreateReportModal({
   const handleGallery = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.75,
+      quality: PHOTO_QUALITY,
     });
     if (!result.canceled && result.assets[0]) {
       await importAsset(result.assets[0]);
@@ -115,13 +263,21 @@ export function CreateReportModal({
 
   const handleSubmit = () => {
     const trimmedTitle = title.trim();
-    if (trimmedTitle.length < 3) {
+    if (trimmedTitle.length < MIN_TITLE_LENGTH) {
       Alert.alert('Judul belum lengkap', 'Masukkan judul laporan minimal 3 karakter.');
       return;
     }
 
-    const chosenCategory =
-      categoryLabel.trim() || categoryGroups[0]?.rawCategories[0] || 'Hambatan Umum';
+    const chosenCategory = categoryLabel.trim();
+    if (!chosenCategory) {
+      Alert.alert('Kategori belum dipilih', 'Pilih salah satu kategori hambatan dari daftar.');
+      return;
+    }
+    const reporterLabel = isAnonymous
+      ? 'Anonim'
+      : reporterIdentity
+        ? `${reporterIdentity.fullName} (${reporterIdentity.nikMasked})`
+        : 'Warga';
 
     const now = Date.now();
     const newReport: CivicReport = {
@@ -134,9 +290,11 @@ export function CreateReportModal({
       photoUri,
       localVaultUri: photoUri ?? undefined,
       syncStatus: 'PENDING_UPLOAD',
+      isAnonymous,
+      reporterLabel,
       watermarkMetadata: {
         capturedAt: new Date(now).toISOString(),
-        gpsAccuracy: userLocation ? 4.0 : null,
+        gpsAccuracy: gpsAccuracy ?? (userLocation ? DEFAULT_GPS_ACCURACY_METERS : null),
         coordinates,
       },
     };
@@ -182,13 +340,12 @@ export function CreateReportModal({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.formContent}
           >
-            <View style={styles.identityBanner}>
-              <Text style={styles.identityText}>
-                {reporterIdentity
-                  ? `Pelapor terverifikasi: ${reporterIdentity.fullName} (${reporterIdentity.nikMasked})`
-                  : 'Mode Anonim — verifikasi identitas di tab Offline & Privasi'}
-              </Text>
-            </View>
+            <Text style={styles.label}>Privasi Pelapor</Text>
+            <AnonymousToggleButton
+              isAnonymous={isAnonymous}
+              reporterIdentity={reporterIdentity}
+              onToggle={() => setAnonymousOverride(!isAnonymous)}
+            />
 
             <Text style={styles.label}>Judul Kejadian</Text>
             <TextInput
@@ -205,8 +362,9 @@ export function CreateReportModal({
               groups={categoryGroups}
               selectedKey={selectedGroupKey}
               selectedLabel={categoryLabel || undefined}
-              allowCustomInput
-              placeholder="Pilih kelompok atau tulis kategori baru"
+              showCounts={false}
+              menuTitle="Pilih Kategori Hambatan"
+              placeholder="Pilih kategori hambatan"
               onSelect={(selection) => {
                 setSelectedGroupKey(selection.key);
                 setCategoryLabel(selection.label);
@@ -234,23 +392,86 @@ export function CreateReportModal({
             </View>
 
             <Text style={styles.label}>Koordinat Lokasi</Text>
-            <View style={styles.coordRow}>
-              <Text style={styles.coordText}>
-                {coordinates.latitude.toFixed(5)}, {coordinates.longitude.toFixed(5)}
-              </Text>
-              {userLocation && (
+            <View style={styles.coordCard}>
+              <View style={styles.coordHeaderRow}>
+                <View style={styles.coordInfoCol}>
+                  <Text style={styles.coordText}>
+                    {coordinates.latitude.toFixed(COORDINATE_DECIMALS)},{' '}
+                    {coordinates.longitude.toFixed(COORDINATE_DECIMALS)}
+                  </Text>
+                  <Text style={styles.coordSourceText}>
+                    {getCoordinateSourceLabel(coordinateSource, userLocation !== null)}
+                    {gpsAccuracy !== null ? ` · ±${Math.round(gpsAccuracy)} m` : ''}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.sourceBadge,
+                    coordinateSource !== 'default' && styles.sourceBadgeActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sourceBadgeText,
+                      coordinateSource !== 'default' && styles.sourceBadgeTextActive,
+                    ]}
+                  >
+                    {coordinateSource === 'map'
+                      ? 'Peta'
+                      : coordinateSource === 'gps'
+                        ? 'GPS'
+                        : 'Auto'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.actionRow}>
                 <AnimatedPressable
                   accessibilityRole="button"
-                  onPress={() => setCustomCoordinates(userLocation)}
-                  style={styles.gpsBtn}
+                  accessibilityLabel="Pilih titik koordinat langsung dari peta"
+                  onPress={() => {
+                    setGpsFix(null);
+                    onPickFromMap(coordinates);
+                  }}
+                  style={[
+                    styles.coordActionBtn,
+                    coordinateSource === 'map' && styles.coordActionBtnActive,
+                  ]}
                 >
-                  <Text style={styles.gpsBtnText}>Gunakan GPS Saya</Text>
+                  <Text
+                    style={[
+                      styles.coordActionText,
+                      coordinateSource === 'map' && styles.coordActionTextActive,
+                    ]}
+                  >
+                    Pilih dari Peta
+                  </Text>
                 </AnimatedPressable>
-              )}
+
+                <AnimatedPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Gunakan koordinat GPS lokasi sekarang"
+                  disabled={isLocating}
+                  onPress={() => void handleUseCurrentLocation()}
+                  style={[
+                    styles.coordActionBtn,
+                    coordinateSource === 'gps' && styles.coordActionBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.coordActionText,
+                      coordinateSource === 'gps' && styles.coordActionTextActive,
+                    ]}
+                  >
+                    {isLocating ? 'Mencari GPS…' : 'Lokasi Sekarang'}
+                  </Text>
+                </AnimatedPressable>
+              </View>
             </View>
 
             <Text style={styles.label}>Foto Bukti (Opsional)</Text>
-            <View style={styles.photoActions}>
+            <View style={styles.actionRow}>
               <AnimatedPressable
                 accessibilityRole="button"
                 disabled={isImportingPhoto}
@@ -337,24 +558,64 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     gap: 10,
   },
-  identityBanner: {
-    backgroundColor: '#F0FDFA',
-    borderWidth: 1,
-    borderColor: '#99F6E4',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  identityText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#0F766E',
-  },
   label: {
     fontSize: 12,
     fontWeight: '700',
     color: '#334155',
     marginTop: 4,
+  },
+  anonButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  anonButtonActive: {
+    borderColor: '#5EEAD4',
+    backgroundColor: '#F0FDFA',
+  },
+  anonTextCol: {
+    flex: 1,
+  },
+  anonTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  anonTitleActive: {
+    color: '#0F766E',
+  },
+  anonSubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  toggleTrack: {
+    width: 44,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#CBD5E1',
+    padding: 3,
+    justifyContent: 'center',
+  },
+  toggleTrackActive: {
+    backgroundColor: '#0F766E',
+  },
+  toggleThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    alignSelf: 'flex-start',
+  },
+  toggleThumbActive: {
+    alignSelf: 'flex-end',
   },
   input: {
     height: 44,
@@ -387,36 +648,75 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: '#0F766E',
   },
-  coordRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  coordCard: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+  },
+  coordHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  coordInfoCol: {
+    flex: 1,
   },
   coordText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
     color: '#0F172A',
   },
-  gpsBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  coordSourceText: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  sourceBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  sourceBadgeActive: {
     backgroundColor: '#CCFBF1',
   },
-  gpsBtnText: {
+  sourceBadgeText: {
     fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  sourceBadgeTextActive: {
+    color: '#0F766E',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  coordActionBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coordActionBtnActive: {
+    borderColor: '#0F766E',
+    backgroundColor: '#CCFBF1',
+  },
+  coordActionText: {
+    fontSize: 12,
     fontWeight: '700',
     color: '#0F766E',
   },
-  photoActions: {
-    flexDirection: 'row',
-    gap: 10,
+  coordActionTextActive: {
+    color: '#115E59',
   },
   secondaryBtn: {
     flex: 1,

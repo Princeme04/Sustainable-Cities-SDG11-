@@ -134,7 +134,7 @@ export default function PrivacyToolsScreen() {
       enqueueOfflineReport({
         id: `rpt-cam-${now}`,
         title: `Foto Laporan (${new Date(now).toLocaleTimeString('id-ID')})`,
-        category: 'Laporan Lapangan',
+        category: 'Jembatan & Fasilitas Umum',
         severity: 'MEDIUM',
         coordinates: coords,
         timestamp: now,

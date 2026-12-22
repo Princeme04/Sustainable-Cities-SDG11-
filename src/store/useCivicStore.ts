@@ -46,7 +46,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-002',
     title: 'Pothole on Jl. Soekarno-Hatta',
-    category: 'Kerusakan Jalan',
+    category: 'Jalan Rusak & Berlubang',
     severity: 'MEDIUM',
     coordinates: { latitude: -7.9455, longitude: 112.6155 },
     timestamp: Date.now() - TWO_HOURS_MS,
@@ -61,7 +61,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-003',
     title: 'Fallen Banyan Tree near Alun-Alun Malang',
-    category: 'Pohon & Lingkungan',
+    category: 'Pohon Tumbang & Rawan',
     severity: 'CRITICAL',
     coordinates: { latitude: -7.9784, longitude: 112.6320 },
     timestamp: Date.now() - HALF_HOUR_MS,
@@ -76,7 +76,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-004',
     title: 'Minor Landslide at Batu Hillside',
-    category: 'Longsor & Lereng',
+    category: 'Longsor & Lereng Rawan',
     severity: 'HIGH',
     coordinates: { latitude: -7.8830, longitude: 112.5260 },
     timestamp: Date.now() - THREE_HOURS_MS,
@@ -91,7 +91,7 @@ const MOCK_REPORTS: CivicReport[] = [
   {
     id: 'rpt-005',
     title: 'Road Crack on Jl. Veteran',
-    category: 'Kerusakan Jalan',
+    category: 'Jalan Rusak & Berlubang',
     severity: 'LOW',
     coordinates: { latitude: -7.9636, longitude: 112.6150 },
     timestamp: Date.now() - NINETY_MINUTES_MS,
