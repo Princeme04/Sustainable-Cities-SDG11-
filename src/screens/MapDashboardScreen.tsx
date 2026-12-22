@@ -93,6 +93,7 @@ export default function MapDashboardScreen() {
   const [filteredReports, setFilteredReports] = useState(reports);
   const [isMapReady, setIsMapReady] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isControlsCollapsed, setIsControlsCollapsed] = useState(false);
 
   const categoryGroups = useMemo(() => groupRelatedCategories(reports), [reports]);
 
@@ -373,33 +374,39 @@ export default function MapDashboardScreen() {
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={
+        Platform.OS === 'ios'
+          ? Math.max(insets.top, 8) + (isLandscape ? 40 : 42)
+          : 0
+      }
     >
       <View style={[styles.responsiveShell, isLandscape && styles.responsiveShellLandscape]}>
-        {isLandscape ? (
-          <ScrollView
-            style={[
-              styles.landscapeSidebar,
-              {
-                width: isTablet ? 360 : 300,
+        {!isControlsCollapsed &&
+          (isLandscape ? (
+            <ScrollView
+              style={[
+                styles.landscapeSidebar,
+                {
+                  width: isTablet ? 360 : 300,
+                  paddingLeft: insets.left,
+                },
+              ]}
+              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 15) }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {controlsContent}
+            </ScrollView>
+          ) : (
+            <View
+              style={{
                 paddingLeft: insets.left,
-              },
-            ]}
-            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) }}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {controlsContent}
-          </ScrollView>
-        ) : (
-          <View
-            style={{
-              paddingLeft: insets.left,
-              paddingRight: insets.right,
-            }}
-          >
-            {controlsContent}
-          </View>
-        )}
+                paddingRight: insets.right,
+              }}
+            >
+              {controlsContent}
+            </View>
+          ))}
 
         <View style={styles.mapContainer}>
           <MapView
@@ -413,6 +420,26 @@ export default function MapDashboardScreen() {
             {renderedHazardZones}
             {renderedMarkers}
           </MapView>
+
+          <AnimatedPressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              isControlsCollapsed ? 'Tampilkan panel pencarian' : 'Sembunyikan panel pencarian'
+            }
+            accessibilityState={{ expanded: !isControlsCollapsed }}
+            onPress={() => {
+              if (!isControlsCollapsed) Keyboard.dismiss();
+              setIsControlsCollapsed((collapsed) => !collapsed);
+            }}
+            style={[
+              styles.controlsToggle,
+              { right: Math.max(insets.right, 16) },
+            ]}
+          >
+            <Text style={styles.controlsToggleText}>
+              {isControlsCollapsed ? 'Tampilkan filter' : 'Sembunyikan filter'}
+            </Text>
+          </AnimatedPressable>
 
           <AnimatedPressable
             accessibilityRole="button"
@@ -481,6 +508,27 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  controlsToggle: {
+    position: 'absolute',
+    top: 75,
+    zIndex: 10,
+    elevation: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
+  },
+  controlsToggleText: {
+    color: '#0F766E',
+    fontSize: 12,
+    fontWeight: '700',
   },
   skeletonOverlay: {
     position: 'absolute',
