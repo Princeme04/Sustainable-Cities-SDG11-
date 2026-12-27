@@ -237,27 +237,25 @@ export function CreateReportModal({
   };
 
   const handleCamera = async () => {
-    const permission = await justInTimePermissions.requestCamera();
-    if (permission !== 'granted') {
-      Alert.alert('Izin kamera diperlukan', 'Izinkan akses kamera untuk mengambil foto bukti.');
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: PHOTO_QUALITY,
-    });
-    if (!result.canceled && result.assets[0]) {
-      await importAsset(result.assets[0]);
+    try {
+      const permission = await justInTimePermissions.requestCamera();
+      if (permission !== 'granted') {
+        Alert.alert('Izin kamera diperlukan', 'Izinkan akses kamera untuk mengambil foto bukti.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: PHOTO_QUALITY });
+      if (!result.canceled && result.assets[0]) await importAsset(result.assets[0]);
+    } catch {
+      Alert.alert('Kamera tidak tersedia', 'Periksa izin perangkat atau pilih foto dari galeri.');
     }
   };
 
   const handleGallery = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: PHOTO_QUALITY,
-    });
-    if (!result.canceled && result.assets[0]) {
-      await importAsset(result.assets[0]);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: PHOTO_QUALITY });
+      if (!result.canceled && result.assets[0]) await importAsset(result.assets[0]);
+    } catch {
+      Alert.alert('Galeri tidak tersedia', 'Foto tidak dapat dipilih dari perangkat.');
     }
   };
 

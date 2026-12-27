@@ -118,15 +118,15 @@ export default function PrivacyToolsScreen() {
   };
 
   const pickPhotoReport = async () => {
-    const permission = await justInTimePermissions.requestCamera();
-    if (permission !== 'granted') {
-      Alert.alert('Izin kamera diperlukan', 'Izinkan kamera saat mengambil foto laporan.');
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (result.canceled || !result.assets[0]) return;
-    setIsBusy(true);
     try {
+      const permission = await justInTimePermissions.requestCamera();
+      if (permission !== 'granted') {
+        Alert.alert('Izin kamera diperlukan', 'Izinkan kamera saat mengambil foto laporan.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+      if (result.canceled || !result.assets[0]) return;
+      setIsBusy(true);
       const asset = result.assets[0];
       const uri = await offlineFiles.importMedia(asset.uri, asset.fileName ?? 'laporan.jpg');
       const coords = userLocation ?? { latitude: -7.9666, longitude: 112.6326 };
@@ -150,7 +150,7 @@ export default function PrivacyToolsScreen() {
       await refreshSavedDocs();
       setStatus('Foto laporan disimpan ke folder privat dan ditambahkan ke peta.');
     } catch {
-      setStatus('Foto gagal disalin ke penyimpanan lokal.');
+      setStatus('Foto gagal diambil atau disalin ke penyimpanan lokal. Periksa izin kamera.');
     } finally {
       setIsBusy(false);
     }

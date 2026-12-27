@@ -13,7 +13,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Circle, type MapPressEvent, type Region } from 'react-native-maps';
 import { useCivicStore } from '../store/useCivicStore';
-import { requestLocationForMap } from '../hooks/useLocationTracking';
+import { requestLocationForMap, useLocationTracking } from '../hooks/useLocationTracking';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { calculateHaversineDistance } from '../utils/spatial';
 import { ReportMarker } from '../components/map/ReportMarker';
@@ -177,10 +177,12 @@ function MapCoordinatePickerOverlay({
 }
 
 export default function MapDashboardScreen() {
+  const { startTracking, stopTracking } = useLocationTracking();
   const insets = useSafeAreaInsets();
   const { isLandscape, isTablet } = useResponsiveLayout();
 
   const userLocation = useCivicStore((state) => state.userLocation);
+  const hasUserLocation = userLocation !== null;
   const permissionStatus = useCivicStore((state) => state.locationPermissionStatus);
   const reports = useCivicStore((state) => state.reports);
   const isOfflineMode = useCivicStore((state) => state.isOfflineMode);
@@ -202,6 +204,12 @@ export default function MapDashboardScreen() {
   const [isNearestDetailsOpen, setIsNearestDetailsOpen] = useState(false);
 
   const categoryGroups = useMemo(() => groupRelatedCategories(reports), [reports]);
+
+  useEffect(() => {
+    if (hasUserLocation) void startTracking();
+    else stopTracking();
+    return stopTracking;
+  }, [hasUserLocation, startTracking, stopTracking]);
 
   useEffect(() => {
     const fallbackTimer = setTimeout(() => {
@@ -500,7 +508,7 @@ export default function MapDashboardScreen() {
           </Text>
           <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => void requestLocationForMap()}
+            onPress={() => void requestLocationForMap(() => { void startTracking(); })}
             style={styles.locationButton}
           >
             <Text style={styles.locationButtonText}>Aktifkan lokasi</Text>

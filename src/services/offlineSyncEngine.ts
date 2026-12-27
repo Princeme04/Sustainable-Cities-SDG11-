@@ -16,7 +16,6 @@ import type {
   SyncBatchSummary,
 } from '../types/civic';
 
-const SYNC_ITEM_DELAY_MS = 180;
 const AUTO_FLUSH_DEBOUNCE_MS = 400;
 
 export interface OfflineSyncHandlers {
@@ -65,7 +64,8 @@ export async function persistReportToOfflineCache(
 }
 
 /**
- * Flushes all pending offline reports sequentially once connectivity is available.
+ * Keeps the queue pending until an upload API is configured. Connectivity alone
+ * cannot confirm server persistence, so local drafts must never be marked synced.
  */
 export async function flushPendingSyncQueue(
   handlers: OfflineSyncHandlers,
@@ -85,33 +85,14 @@ export async function flushPendingSyncQueue(
   }
 
   isSyncing$.next(true);
-  const syncedIds: string[] = [];
-  const failedIds: string[] = [];
-
+  isSyncing$.next(true);
   try {
-    for (const report of pendingReports) {
-      if (handlers.isOfflineMode()) {
-        failedIds.push(report.id);
-        handlers.onReportFailed?.(report.id);
-        continue;
-      }
-
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, SYNC_ITEM_DELAY_MS),
-      );
-      const syncedReport: CivicReport = { ...report, syncStatus: 'SYNCED' };
-      await persistReportToOfflineCache(syncedReport);
-      handlers.onReportSynced(report.id);
-      syncedIds.push(report.id);
-    }
-
     const summary: SyncBatchSummary = {
-      syncedIds,
-      failedIds,
+      syncedIds: [],
+      failedIds: [],
       remainingCount: handlers.getPendingQueue().length,
       completedAt: Date.now(),
     };
-
     lastSyncSummary$.next(summary);
     handlers.onBatchComplete?.(summary);
     return summary;
