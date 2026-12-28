@@ -15,6 +15,11 @@ import {
   realtimeReportStream,
 } from '../services/realtimeReports';
 import { startBackgroundSyncWorker } from '../services/offlineSyncEngine';
+import {
+  fetchCivicReports,
+  isSupabaseConfigured,
+  subscribeToCivicReports,
+} from '../services/supabaseReports';
 import type {
   CivicReport,
   ReportCategoryFilter,
@@ -69,6 +74,27 @@ export function useReactiveReportsPipeline() {
 
   // Connect real-time stream (WebSocket or simulated live fallback) with offline awareness
   useEffect(() => {
+    if (isSupabaseConfigured) {
+      let active = true;
+      void fetchCivicReports()
+        .then((remoteReports) => {
+          if (!active) return;
+          remoteReports.forEach(addReport);
+          setReportsConnection('live');
+        })
+        .catch(() => {
+          if (active) setReportsConnection('offline');
+        });
+      const unsubscribe = subscribeToCivicReports((report) => {
+        if (useCivicStore.getState().isOfflineMode) return;
+        addReport(report);
+      });
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
+
     return connectRealtimeReports(
       (incomingReport) => {
         if (useCivicStore.getState().isOfflineMode) {

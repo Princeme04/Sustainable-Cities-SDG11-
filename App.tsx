@@ -1,17 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import MapDashboardScreen from './src/screens/MapDashboardScreen';
-import PrivacyToolsScreen from './src/screens/PrivacyToolsScreen';
+import ProfileScreen from './src/screens/ProfileScreen';
 import { AnimatedPressable } from './src/components/ui/AnimatedPressable';
 import { useResponsiveLayout } from './src/hooks/useResponsiveLayout';
 import { useCivicStore } from './src/store/useCivicStore';
 import { startBackgroundSyncWorker } from './src/services/offlineSyncEngine';
+import { getStoredProfilePhotoUri } from './src/services/profilePhoto';
+import { getSupabaseAccount } from './src/services/supabaseAuth';
+import * as Haptics from 'expo-haptics';
+import * as Notifications from 'expo-notifications';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 function AppShell() {
-  const [screen, setScreen] = useState<'map' | 'privacy'>('map');
+  const [screen, setScreen] = useState<'map' | 'profile'>('map');
+  const profilePhotoUri = useCivicStore((s) => s.profilePhotoUri);
+  const setProfilePhotoUri = useCivicStore((s) => s.setProfilePhotoUri);
   const insets = useSafeAreaInsets();
   const { isLandscape, horizontalPadding } = useResponsiveLayout();
   const hydrateIdentityFromVault = useCivicStore((s) => s.hydrateIdentityFromVault);
@@ -30,6 +45,17 @@ function AppShell() {
     });
   }, [hydrateIdentityFromVault, hydrateOfflineReports]);
 
+  useEffect(() => {
+    let mounted = true;
+    void getSupabaseAccount().then(async (account) => {
+      const uri = account ? await getStoredProfilePhotoUri(account.id) : null;
+      if (mounted) setProfilePhotoUri(uri);
+    }).catch(() => {
+      if (mounted) setProfilePhotoUri(null);
+    });
+    return () => { mounted = false; };
+  }, [setProfilePhotoUri]);
+
   return (
     <View style={styles.container}>
       <View
@@ -46,27 +72,30 @@ function AppShell() {
         <AnimatedPressable
           accessibilityRole="tab"
           accessibilityState={{ selected: screen === 'map' }}
-          onPress={() => setScreen('map')}
+          onPress={() => { void Haptics.selectionAsync(); setScreen('map'); }}
           style={[styles.tab, screen === 'map' && styles.activeTab]}
         >
           <Text style={[styles.tabText, screen === 'map' && styles.activeText]}>
-            Peta
+            🗺️
           </Text>
         </AnimatedPressable>
         <AnimatedPressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: screen === 'privacy' }}
-          onPress={() => setScreen('privacy')}
-          style={[styles.tab, screen === 'privacy' && styles.activeTab]}
+          accessibilityRole="button"
+          accessibilityLabel="Buka profil"
+          accessibilityState={{ selected: screen === 'profile' }}
+          onPress={() => { void Haptics.selectionAsync(); setScreen(screen === 'profile' ? 'map' : 'profile'); }}
+          style={[styles.avatarButton, screen === 'profile' && styles.avatarButtonActive]}
         >
-          <Text style={[styles.tabText, screen === 'privacy' && styles.activeText]}>
-            Offline & Privasi
-          </Text>
+          {profilePhotoUri ? (
+            <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} />
+          ) : (
+            <Text style={styles.avatarFallback}>👤</Text>
+          )}
         </AnimatedPressable>
       </View>
 
       <Animated.View key={screen} entering={FadeIn.duration(180)} style={styles.screenWrap}>
-        {screen === 'map' ? <MapDashboardScreen /> : <PrivacyToolsScreen />}
+        {screen === 'map' ? <MapDashboardScreen /> : <ProfileScreen />}
       </Animated.View>
     </View>
   );
@@ -109,6 +138,28 @@ const styles = StyleSheet.create({
   },
   activeText: {
     color: '#0F766E',
+  },
+  avatarButton: {
+    marginLeft: 'auto',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 2,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarButtonActive: {
+    borderColor: '#0F766E',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarFallback: {
+    fontSize: 19,
   },
   screenWrap: {
     flex: 1,

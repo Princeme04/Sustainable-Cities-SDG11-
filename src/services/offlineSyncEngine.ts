@@ -15,6 +15,7 @@ import type {
   RealtimeConnectionStatus,
   SyncBatchSummary,
 } from '../types/civic';
+import { uploadCivicReport } from './supabaseReports';
 
 const AUTO_FLUSH_DEBOUNCE_MS = 400;
 
@@ -85,11 +86,23 @@ export async function flushPendingSyncQueue(
   }
 
   isSyncing$.next(true);
-  isSyncing$.next(true);
   try {
+    const syncedIds: string[] = [];
+    const failedIds: string[] = [];
+    for (const report of pendingReports) {
+      try {
+        await uploadCivicReport(report);
+        handlers.onReportSynced(report.id);
+        await offlineFiles.deleteReport(report.id);
+        syncedIds.push(report.id);
+      } catch {
+        handlers.onReportFailed?.(report.id);
+        failedIds.push(report.id);
+      }
+    }
     const summary: SyncBatchSummary = {
-      syncedIds: [],
-      failedIds: [],
+      syncedIds,
+      failedIds,
       remainingCount: handlers.getPendingQueue().length,
       completedAt: Date.now(),
     };

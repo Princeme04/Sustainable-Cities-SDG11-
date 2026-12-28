@@ -20,109 +20,8 @@ import {
 } from '../services/offlineSyncEngine';
 import { offlineFiles, toCivicReport } from '../services/offlineFiles';
 
-const ONE_HOUR_MS = 3_600_000;
-const TWO_HOURS_MS = 7_200_000;
-const THREE_HOURS_MS = 10_800_000;
-const HALF_HOUR_MS = 1_800_000;
-const NINETY_MINUTES_MS = 5_400_000;
-
-// Realistic mock reports around Malang, East Java, Indonesia
-const MOCK_REPORTS: CivicReport[] = [
-  {
-    id: 'rpt-001',
-    title: 'Jl. Ijen Flooding After Heavy Rain',
-    category: 'Genangan & Banjir',
-    severity: 'HIGH',
-    coordinates: { latitude: -7.9725, longitude: 112.6311 },
-    timestamp: Date.now() - ONE_HOUR_MS,
-    photoUri: null,
-    syncStatus: 'SYNCED',
-    watermarkMetadata: {
-      capturedAt: new Date(Date.now() - ONE_HOUR_MS).toISOString(),
-      gpsAccuracy: 3.5,
-      coordinates: { latitude: -7.9725, longitude: 112.6311 },
-    },
-  },
-  {
-    id: 'rpt-002',
-    title: 'Pothole on Jl. Soekarno-Hatta',
-    category: 'Jalan Rusak & Berlubang',
-    severity: 'MEDIUM',
-    coordinates: { latitude: -7.9455, longitude: 112.6155 },
-    timestamp: Date.now() - TWO_HOURS_MS,
-    photoUri: null,
-    syncStatus: 'SYNCED',
-    watermarkMetadata: {
-      capturedAt: new Date(Date.now() - TWO_HOURS_MS).toISOString(),
-      gpsAccuracy: 4.1,
-      coordinates: { latitude: -7.9455, longitude: 112.6155 },
-    },
-  },
-  {
-    id: 'rpt-003',
-    title: 'Fallen Banyan Tree near Alun-Alun Malang',
-    category: 'Pohon Tumbang & Rawan',
-    severity: 'CRITICAL',
-    coordinates: { latitude: -7.9784, longitude: 112.6320 },
-    timestamp: Date.now() - HALF_HOUR_MS,
-    photoUri: null,
-    syncStatus: 'SYNCED',
-    watermarkMetadata: {
-      capturedAt: new Date(Date.now() - HALF_HOUR_MS).toISOString(),
-      gpsAccuracy: 2.8,
-      coordinates: { latitude: -7.9784, longitude: 112.6320 },
-    },
-  },
-  {
-    id: 'rpt-004',
-    title: 'Minor Landslide at Batu Hillside',
-    category: 'Longsor & Lereng Rawan',
-    severity: 'HIGH',
-    coordinates: { latitude: -7.8830, longitude: 112.5260 },
-    timestamp: Date.now() - THREE_HOURS_MS,
-    photoUri: null,
-    syncStatus: 'SYNCED',
-    watermarkMetadata: {
-      capturedAt: new Date(Date.now() - THREE_HOURS_MS).toISOString(),
-      gpsAccuracy: 5.0,
-      coordinates: { latitude: -7.8830, longitude: 112.5260 },
-    },
-  },
-  {
-    id: 'rpt-005',
-    title: 'Road Crack on Jl. Veteran',
-    category: 'Jalan Rusak & Berlubang',
-    severity: 'LOW',
-    coordinates: { latitude: -7.9636, longitude: 112.6150 },
-    timestamp: Date.now() - NINETY_MINUTES_MS,
-    photoUri: null,
-    syncStatus: 'SYNCED',
-    watermarkMetadata: {
-      capturedAt: new Date(Date.now() - NINETY_MINUTES_MS).toISOString(),
-      gpsAccuracy: 3.9,
-      coordinates: { latitude: -7.9636, longitude: 112.6150 },
-    },
-  },
-];
-
-const MOCK_HAZARD_ZONES: HazardZone[] = [
-  {
-    id: 'hz-001',
-    name: 'Brantas River Flood Plain',
-    center: { latitude: -7.9700, longitude: 112.6350 },
-    radiusMeters: 500,
-    riskLevel: 'HIGH',
-  },
-  {
-    id: 'hz-002',
-    name: 'Batu Landslide Corridor',
-    center: { latitude: -7.8830, longitude: 112.5260 },
-    radiusMeters: 750,
-    riskLevel: 'EXTREME',
-  },
-];
-
 interface CivicState {
+  profilePhotoUri: string | null;
   userLocation: Coordinates | null;
   locationPermissionStatus: PermissionStatus;
   reports: CivicReport[];
@@ -137,6 +36,7 @@ interface CivicState {
 }
 
 interface CivicActions {
+  setProfilePhotoUri: (uri: string | null) => void;
   setUserLocation: (location: Coordinates) => void;
   setPermissionStatus: (status: PermissionStatus) => void;
   addReport: (report: CivicReport) => void;
@@ -155,11 +55,12 @@ interface CivicActions {
 export type CivicStore = CivicState & CivicActions;
 
 export const useCivicStore = create<CivicStore>((set, get) => ({
+  profilePhotoUri: null,
   userLocation: null,
   locationPermissionStatus: 'undetermined',
-  reports: MOCK_REPORTS,
+  reports: [],
   reportsConnection: 'offline',
-  hazardZones: MOCK_HAZARD_ZONES,
+  hazardZones: [],
   reporterIdentity: null,
   isVaultUnlocked: false,
   isOfflineMode: false,
@@ -169,6 +70,8 @@ export const useCivicStore = create<CivicStore>((set, get) => ({
 
   setUserLocation: (location) =>
     set({ userLocation: location }),
+
+  setProfilePhotoUri: (uri) => set({ profilePhotoUri: uri }),
 
   setPermissionStatus: (status) =>
     set({ locationPermissionStatus: status }),

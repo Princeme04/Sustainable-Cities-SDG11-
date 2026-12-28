@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Circle, type MapPressEvent, type Region } from 'react-native-maps';
 import { useCivicStore } from '../store/useCivicStore';
@@ -21,12 +22,17 @@ import { PermissionDeniedBanner } from '../components/map/PermissionDeniedBanner
 import { NearestReportHUD } from '../components/map/NearestReportHUD';
 import { MapLoadingSkeleton } from '../components/map/MapLoadingSkeleton';
 import { CreateReportModal } from '../components/map/CreateReportModal';
+import { ReportDetailsModal } from '../components/map/ReportDetailsModal';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
 import { CategoryDropdown } from '../components/ui/CategoryDropdown';
 import { groupRelatedCategories, SEVERITY_META } from '../utils/categoryGrouping';
 import type { Coordinates, CivicReport, RiskLevel } from '../types/civic';
 import { reportSearch } from '../services/reportSearch';
-import { connectRealtimeReports } from '../services/realtimeReports';
+import {
+  fetchCivicReports,
+  isSupabaseConfigured,
+  subscribeToCivicReports,
+} from '../services/supabaseReports';
 
 const MALANG_FALLBACK: Coordinates = {
   latitude: -7.9666,
@@ -42,6 +48,8 @@ const COORDINATE_DECIMALS = 5;
 const MAX_SEARCH_CHIPS = 6;
 const LANDSCAPE_HUD_WIDTH = 352;
 const HANDLE_HIT_SLOP = { top: 6, bottom: 14, left: 18, right: 18 };
+const REPORT_PROXIMITY_RADIUS_METERS = 150;
+const REPORT_PROXIMITY_RESET_METERS = 250;
 
 const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
   MODERATE: 'rgba(255, 193, 7, 0.20)',
@@ -202,6 +210,10 @@ export default function MapDashboardScreen() {
   const [pickedCoordinates, setPickedCoordinates] = useState<Coordinates | null>(null);
   const [pickerDraftCoordinates, setPickerDraftCoordinates] = useState<Coordinates>(MALANG_FALLBACK);
   const [isNearestDetailsOpen, setIsNearestDetailsOpen] = useState(false);
+  const [selectedReport, setSelectedReport] = useState<CivicReport | null>(null);
+  const proximityNotifiedIds = useRef(new Set<string>());
+  const proximityCheckBusy = useRef(false);
+  const selfCreatedReportIds = useRef(new Set<string>());
 
   const categoryGroups = useMemo(() => groupRelatedCategories(reports), [reports]);
 
@@ -223,6 +235,37 @@ export default function MapDashboardScreen() {
   }, [reports]);
 
   useEffect(() => {
+    if (!userLocation || reports.length === 0 || proximityCheckBusy.current) return;
+    proximityCheckBusy.current = true;
+    void Notifications.getPermissionsAsync()
+      .then(({ granted }) => {
+        if (!granted) return;
+        for (const report of reports) {
+          const distance = calculateHaversineDistance(userLocation, report.coordinates);
+          if (distance > REPORT_PROXIMITY_RESET_METERS) {
+            proximityNotifiedIds.current.delete(report.id);
+          } else if (
+            distance <= REPORT_PROXIMITY_RADIUS_METERS &&
+            !proximityNotifiedIds.current.has(report.id) &&
+            !selfCreatedReportIds.current.has(report.id)
+          ) {
+            proximityNotifiedIds.current.add(report.id);
+            void Notifications.scheduleNotificationAsync({
+              content: {
+                title: 'Hambatan di sekitar Anda',
+                body: report.title,
+                data: { reportId: report.id },
+                sound: 'default',
+              },
+              trigger: null,
+            });
+          }
+        }
+      })
+      .finally(() => { proximityCheckBusy.current = false; });
+  }, [reports, userLocation]);
+
+  useEffect(() => {
     reportSearch.publishQuery({
       text: searchText,
       category: selectedGroupKey,
@@ -232,15 +275,28 @@ export default function MapDashboardScreen() {
 
   useEffect(() => reportSearch.subscribe(setFilteredReports), []);
 
-  useEffect(
-    () =>
-      connectRealtimeReports(
-        (report) => addReport(report),
-        (status) => setReportsConnection(status),
-        { isOffline: () => isOfflineMode },
-      ),
-    [addReport, setReportsConnection, isOfflineMode],
-  );
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setReportsConnection('offline');
+      return undefined;
+    }
+
+    let active = true;
+    void fetchCivicReports()
+      .then((remoteReports) => {
+        if (!active) return;
+        remoteReports.forEach(addReport);
+        setReportsConnection('live');
+      })
+      .catch(() => {
+        if (active) setReportsConnection('offline');
+      });
+    const unsubscribe = subscribeToCivicReports((report) => addReport(report));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [addReport, setReportsConnection]);
 
   const mapRef = useRef<MapView>(null);
   const userLocationRef = useRef(userLocation);
@@ -326,6 +382,7 @@ export default function MapDashboardScreen() {
 
   const handleCreateReport = useCallback(
     (newReport: CivicReport) => {
+      selfCreatedReportIds.current.add(newReport.id);
       enqueueOfflineReport(newReport);
       setPickedCoordinates(null);
       setIsCreateModalOpen(false);
@@ -379,7 +436,9 @@ export default function MapDashboardScreen() {
 
   // Memoize report markers to prevent re-instantiating marker components when user location moves
   const renderedMarkers = useMemo(
-    () => filteredReports.map((report) => <ReportMarker key={report.id} report={report} />),
+    () => filteredReports.map((report) => (
+      <ReportMarker key={report.id} report={report} onSelect={setSelectedReport} />
+    )),
     [filteredReports],
   );
 
@@ -656,6 +715,12 @@ export default function MapDashboardScreen() {
         onClearPickedCoordinates={() => setPickedCoordinates(null)}
         onClose={() => setIsCreateModalOpen(false)}
         onSubmit={handleCreateReport}
+      />
+
+      <ReportDetailsModal
+        key={selectedReport?.id ?? 'closed'}
+        report={selectedReport}
+        onClose={() => setSelectedReport(null)}
       />
 
       {!isMapReady && (
