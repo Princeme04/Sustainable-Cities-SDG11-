@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from '../ui/AnimatedPressable';
 import { formatCategoryLabel, SEVERITY_META } from '../../utils/categoryGrouping';
@@ -73,7 +74,10 @@ export function ReportDetailsModal({ report, onClose }: ReportDetailsModalProps)
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 16), paddingTop: Math.max(insets.top, 16) }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Tutup detail laporan" style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.card}>
+        <Animated.View
+          entering={FadeIn.duration(220).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+          style={styles.card}
+        >
           <View style={styles.topRow}>
             <View style={[styles.severityBadge, { backgroundColor: severity.color }]}>
               <Text style={styles.severityText}>{severity.label}</Text>
@@ -122,7 +126,7 @@ export function ReportDetailsModal({ report, onClose }: ReportDetailsModalProps)
             {busyReaction ? <Text style={styles.feedback}>Menyimpan reaksi…</Text> : null}
             {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

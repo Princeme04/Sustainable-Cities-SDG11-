@@ -1,6 +1,7 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -10,9 +11,9 @@ import Animated, {
 const AnimatedPressableBase = Animated.createAnimatedComponent(Pressable);
 
 const SPRING_CONFIG = {
-  damping: 16,
-  stiffness: 280,
-  mass: 0.6,
+  damping: 20,
+  stiffness: 320,
+  mass: 0.7,
 };
 
 interface AnimatedPressableProps extends PressableProps {
@@ -33,6 +34,16 @@ export function AnimatedPressable({
 }: AnimatedPressableProps) {
   const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(scale);
+      scale.set(1);
+    }
+    return () => {
+      cancelAnimation(scale);
+    };
+  }, [reduceMotion, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],

@@ -9,10 +9,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
+import { SkeletonBox } from '../components/ui/SkeletonBox';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { useCivicStore, usePendingSyncCount } from '../store/useCivicStore';
 import { getStoredProfilePhotoUri, saveProfilePhoto } from '../services/profilePhoto';
@@ -63,7 +65,7 @@ export default function ProfileScreen() {
     void getSupabaseAccount()
       .then((savedAccount) => { if (mounted) setAccount(savedAccount); })
       .catch((reason: unknown) => {
-        if (mounted) setError(reason instanceof Error ? readableAuthError(reason.message) : 'Gagal memuat sesi Supabase.');
+        if (mounted) setError(reason instanceof Error ? readableAuthError(reason.message) : 'Gagal memuat sesi akun.');
       })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
@@ -123,7 +125,7 @@ export default function ProfileScreen() {
       }
       setPassword('');
     } catch (reason) {
-      setError(readableAuthError(reason instanceof Error ? reason.message : 'Autentikasi Supabase gagal.'));
+      setError(readableAuthError(reason instanceof Error ? reason.message : 'Gagal masuk ke akun. Silakan coba lagi.'));
     } finally {
       setBusy(false);
     }
@@ -162,7 +164,10 @@ export default function ProfileScreen() {
   const accountName = account?.displayName || account?.email?.split('@')[0] || 'Pengguna CivicPulse';
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -179,8 +184,23 @@ export default function ProfileScreen() {
           <Text style={styles.eyebrow}>AKUN CIVICPULSE</Text>
           <Text style={styles.title}>Profil</Text>
           <View style={styles.profileCard}>
-            {account ? (
-              <>
+            {loading ? (
+              <View style={styles.loadingSkeleton}>
+                <View style={styles.profileHeader}>
+                  <SkeletonBox width={58} height={58} borderRadius={29} />
+                  <View style={styles.skeletonHeading}>
+                    <SkeletonBox width="62%" height={18} borderRadius={8} />
+                    <SkeletonBox width="44%" height={12} borderRadius={6} />
+                  </View>
+                </View>
+                <SkeletonBox width="100%" height={42} borderRadius={11} />
+                <SkeletonBox width="100%" height={42} borderRadius={11} />
+              </View>
+            ) : account ? (
+              <Animated.View
+                key="account"
+                entering={FadeIn.duration(220).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+              >
                 <View style={styles.profileHeader}>
                   <AnimatedPressable
                     accessibilityRole="button"
@@ -194,7 +214,7 @@ export default function ProfileScreen() {
                   </AnimatedPressable>
                   <View style={styles.profileHeading}>
                     <Text style={styles.name} numberOfLines={1}>{accountName}</Text>
-                    <Text style={styles.profileHint}>Terhubung ke Supabase Auth</Text>
+                    <Text style={styles.profileHint}>Akun CivicPulse aktif</Text>
                   </View>
                   <View style={[styles.statusPill, styles.statusActive]}>
                     <Text style={[styles.statusText, styles.statusActiveText]}>MASUK</Text>
@@ -225,9 +245,12 @@ export default function ProfileScreen() {
                 <AnimatedPressable accessibilityRole="button" disabled={busy} onPress={() => void signOut()} style={styles.secondaryButton}>
                   <Text style={styles.secondaryButtonText}>{busy ? 'Memproses…' : 'Keluar'}</Text>
                 </AnimatedPressable>
-              </>
+              </Animated.View>
             ) : (
-              <>
+              <Animated.View
+                key="auth"
+                entering={FadeIn.duration(220).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+              >
                 <View style={styles.modeSwitch}>
                   <AnimatedPressable accessibilityRole="button" accessibilityState={{ selected: mode === 'sign_in' }} onPress={() => { setMode('sign_in'); setError(''); setMessage(''); }} style={[styles.modeButton, mode === 'sign_in' && styles.modeButtonActive]}>
                     <Text style={[styles.modeText, mode === 'sign_in' && styles.modeTextActive]}>Masuk</Text>
@@ -236,26 +259,33 @@ export default function ProfileScreen() {
                     <Text style={[styles.modeText, mode === 'sign_up' && styles.modeTextActive]}>Daftar</Text>
                   </AnimatedPressable>
                 </View>
-                <Text style={styles.formTitle}>{mode === 'sign_in' ? 'Masuk ke akun' : 'Buat akun baru'}</Text>
-                <Text style={styles.formHint}>
-                  {mode === 'sign_in' ? 'Gunakan email dan password akun Supabase kamu.' : 'Akun akan dibuat di Supabase Auth.'}
-                </Text>
-                {mode === 'sign_up' ? (
-                  <>
-                    <Text style={styles.label}>Nama tampilan</Text>
-                    <TextInput value={displayName} onChangeText={setDisplayName} placeholder="Nama kamu" placeholderTextColor="#94A3B8" style={styles.input} autoCapitalize="words" returnKeyType="next" />
-                  </>
-                ) : null}
-                <Text style={styles.label}>Email</Text>
-                <TextInput value={email} onChangeText={setEmail} placeholder="nama@email.com" placeholderTextColor="#94A3B8" style={styles.input} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" returnKeyType="next" />
-                <Text style={[styles.label, styles.passwordLabel]}>Password</Text>
-                <TextInput value={password} onChangeText={setPassword} placeholder="Masukkan password" placeholderTextColor="#94A3B8" style={styles.input} secureTextEntry autoCapitalize="none" textContentType={mode === 'sign_in' ? 'password' : 'newPassword'} returnKeyType="done" onSubmitEditing={() => void submitAuth()} />
-                {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-                {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
-                <AnimatedPressable accessibilityRole="button" disabled={busy || loading} onPress={() => void submitAuth()} style={[styles.primaryButton, (busy || loading) && styles.disabled]}>
-                  <Text style={styles.primaryButtonText}>{busy ? 'Memproses…' : mode === 'sign_in' ? 'Masuk' : 'Buat akun'}</Text>
-                </AnimatedPressable>
-              </>
+                <Animated.View
+                  key={mode}
+                  entering={FadeIn.duration(180).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+                >
+                  <Text style={styles.formTitle}>{mode === 'sign_in' ? 'Masuk ke akun' : 'Buat akun baru'}</Text>
+                  <Text style={styles.formHint}>
+                    {mode === 'sign_in'
+                      ? 'Masuk dengan email dan password akun CivicPulse kamu.'
+                      : 'Daftar dengan email aktif untuk mulai menggunakan semua fitur.'}
+                  </Text>
+                  {mode === 'sign_up' ? (
+                    <>
+                      <Text style={styles.label}>Nama tampilan</Text>
+                      <TextInput value={displayName} onChangeText={setDisplayName} placeholder="Nama kamu" placeholderTextColor="#94A3B8" style={styles.input} autoCapitalize="words" returnKeyType="next" />
+                    </>
+                  ) : null}
+                  <Text style={styles.label}>Email</Text>
+                  <TextInput value={email} onChangeText={setEmail} placeholder="nama@email.com" placeholderTextColor="#94A3B8" style={styles.input} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" returnKeyType="next" />
+                  <Text style={[styles.label, styles.passwordLabel]}>Password</Text>
+                  <TextInput value={password} onChangeText={setPassword} placeholder="Masukkan password" placeholderTextColor="#94A3B8" style={styles.input} secureTextEntry autoCapitalize="none" textContentType={mode === 'sign_in' ? 'password' : 'newPassword'} returnKeyType="done" onSubmitEditing={() => void submitAuth()} />
+                  {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+                  {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
+                  <AnimatedPressable accessibilityRole="button" disabled={busy || loading} onPress={() => void submitAuth()} style={[styles.primaryButton, (busy || loading) && styles.disabled]}>
+                    <Text style={styles.primaryButtonText}>{busy ? 'Memproses…' : mode === 'sign_in' ? 'Masuk' : 'Buat akun'}</Text>
+                  </AnimatedPressable>
+                </Animated.View>
+              </Animated.View>
             )}
           </View>
 
@@ -278,6 +308,8 @@ const styles = StyleSheet.create({
   title: { color: '#0F172A', fontSize: 29, lineHeight: 35, fontWeight: '800', marginTop: 5 },
   subtitle: { color: '#64748B', fontSize: 14, lineHeight: 20, marginTop: 5, marginBottom: 20 },
   profileCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#E2E8F0' },
+  loadingSkeleton: { gap: 14 },
+  skeletonHeading: { flex: 1, gap: 8 },
   profileHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatar: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#CCFBF1', alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
   avatarImage: { width: 58, height: 58, borderRadius: 29 },

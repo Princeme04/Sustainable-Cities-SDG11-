@@ -2,7 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import MapDashboardScreen from './src/screens/MapDashboardScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import { AnimatedPressable } from './src/components/ui/AnimatedPressable';
@@ -23,14 +31,43 @@ Notifications.setNotificationHandler({
   }),
 });
 
+const PROFILE_TRANSITION = {
+  duration: 220,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+};
+
 function AppShell() {
   const [screen, setScreen] = useState<'map' | 'profile'>('map');
+  const [hasOpenedProfile, setHasOpenedProfile] = useState(false);
   const profilePhotoUri = useCivicStore((s) => s.profilePhotoUri);
   const setProfilePhotoUri = useCivicStore((s) => s.setProfilePhotoUri);
   const insets = useSafeAreaInsets();
   const { isLandscape, horizontalPadding } = useResponsiveLayout();
+  const reduceMotion = useReducedMotion();
+  const profileProgress = useSharedValue(0);
   const hydrateIdentityFromVault = useCivicStore((s) => s.hydrateIdentityFromVault);
   const hydrateOfflineReports = useCivicStore((s) => s.hydrateOfflineReports);
+
+  const isProfileOpen = screen === 'profile';
+
+  useEffect(() => {
+    const target = isProfileOpen ? 1 : 0;
+    if (reduceMotion) {
+      cancelAnimation(profileProgress);
+      profileProgress.set(target);
+      return;
+    }
+    profileProgress.set(withTiming(target, PROFILE_TRANSITION));
+    return () => {
+      cancelAnimation(profileProgress);
+    };
+  }, [isProfileOpen, profileProgress, reduceMotion]);
+
+  const profileOverlayStyle = useAnimatedStyle(() => ({
+    opacity: profileProgress.value,
+    transform: [{ translateY: (1 - profileProgress.value) * 12 }],
+  }));
 
   useEffect(() => {
     void hydrateIdentityFromVault();
@@ -83,7 +120,11 @@ function AppShell() {
           accessibilityRole="button"
           accessibilityLabel="Buka profil"
           accessibilityState={{ selected: screen === 'profile' }}
-          onPress={() => { void Haptics.selectionAsync(); setScreen(screen === 'profile' ? 'map' : 'profile'); }}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            if (screen !== 'profile') setHasOpenedProfile(true);
+            setScreen(screen === 'profile' ? 'map' : 'profile');
+          }}
           style={[styles.avatarButton, screen === 'profile' && styles.avatarButtonActive]}
         >
           {profilePhotoUri ? (
@@ -94,9 +135,27 @@ function AppShell() {
         </AnimatedPressable>
       </View>
 
-      <Animated.View key={screen} entering={FadeIn.duration(180)} style={styles.screenWrap}>
-        {screen === 'map' ? <MapDashboardScreen /> : <ProfileScreen />}
-      </Animated.View>
+      <View style={styles.screenWrap}>
+        <View
+          pointerEvents={isProfileOpen ? 'none' : 'auto'}
+          accessibilityElementsHidden={isProfileOpen}
+          importantForAccessibility={isProfileOpen ? 'no-hide-descendants' : 'auto'}
+          style={styles.screenLayer}
+        >
+          <MapDashboardScreen />
+        </View>
+
+        {hasOpenedProfile && (
+          <Animated.View
+            pointerEvents={isProfileOpen ? 'auto' : 'none'}
+            accessibilityElementsHidden={!isProfileOpen}
+            importantForAccessibility={isProfileOpen ? 'auto' : 'no-hide-descendants'}
+            style={[styles.profileOverlay, profileOverlayStyle]}
+          >
+            <ProfileScreen />
+          </Animated.View>
+        )}
+      </View>
     </View>
   );
 }
@@ -163,5 +222,19 @@ const styles = StyleSheet.create({
   },
   screenWrap: {
     flex: 1,
+    position: 'relative',
+  },
+  screenLayer: {
+    flex: 1,
+  },
+  profileOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: '#F1F5F9',
+    zIndex: 10,
+    elevation: 10,
   },
 });

@@ -41,7 +41,7 @@ function toAccount(user: SupabaseAuthUser): SupabaseAccount {
 
 function assertConfigured(): string {
   if (!authBaseUrl || !publishableKey) {
-    throw new Error('Supabase belum dikonfigurasi. Periksa URL dan publishable key di .env.');
+    throw new Error('Layanan akun sedang tidak tersedia. Silakan coba lagi nanti.');
   }
   return authBaseUrl;
 }
@@ -61,7 +61,7 @@ async function request<T>(path: string, body?: Record<string, unknown>, accessTo
   if (!response.ok) {
     const record = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
     const message = record.msg ?? record.message ?? record.error_description ?? record.error;
-    throw new Error(typeof message === 'string' ? message : `Supabase Auth gagal (${response.status}).`);
+    throw new Error(typeof message === 'string' ? message : `Permintaan akun gagal (${response.status}).`);
   }
   return payload as T;
 }

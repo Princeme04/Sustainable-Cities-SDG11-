@@ -70,18 +70,18 @@ export async function fetchCivicReports(): Promise<CivicReport[]> {
   const response = await fetch(`${restUrl}?select=*&order=reported_at.desc&limit=500`, {
     headers: requestHeaders,
   });
-  if (!response.ok) throw new Error(`Supabase read failed (${response.status}).`);
+  if (!response.ok) throw new Error(`Gagal memuat laporan (${response.status}).`);
   return ((await response.json()) as ReportRow[]).map(toCivicReport);
 }
 
 export async function uploadCivicReport(report: CivicReport): Promise<void> {
-  if (!restUrl) throw new Error('Supabase is not configured.');
+  if (!restUrl) throw new Error('Layanan laporan sedang tidak tersedia.');
   const response = await fetch(`${restUrl}?on_conflict=id`, {
     method: 'POST',
     headers: { ...requestHeaders, Prefer: 'resolution=ignore-duplicates,return=representation' },
     body: JSON.stringify(toReportRow(report)),
   });
-  if (!response.ok) throw new Error(`Supabase upload failed (${response.status}).`);
+  if (!response.ok) throw new Error(`Gagal mengirim laporan (${response.status}).`);
   const insertedRows = await response.json() as unknown[];
   const accessToken = await getValidSupabaseAccessToken();
   if (insertedRows.length > 0 && accessToken && supabaseUrl) {

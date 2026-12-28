@@ -1,5 +1,15 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeIn,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { AnimatedPressable } from '../ui/AnimatedPressable';
 import { formatCategoryLabel, SEVERITY_META } from '../../utils/categoryGrouping';
 import type { CivicReport, SyncStatus } from '../../types/civic';
@@ -49,17 +59,40 @@ function formatReporterText(report: CivicReport): string {
   return report.reporterLabel ?? 'Warga Terdaftar';
 }
 
+const CHEVRON_TIMING = {
+  duration: 220,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+};
+
 /**
- * Geometric chevron (^ or inverted ^) that renders consistently across platforms.
+ * Geometric chevron (^ or inverted ^) that smoothly rotates across platforms.
  */
 function ChevronGlyph({ pointingUp }: { pointingUp: boolean }) {
+  const reduceMotion = useReducedMotion();
+  const rotation = useSharedValue(pointingUp ? 0 : 180);
+
+  useEffect(() => {
+    const target = pointingUp ? 0 : 180;
+    if (reduceMotion) {
+      cancelAnimation(rotation);
+      rotation.set(target);
+      return;
+    }
+    rotation.set(withTiming(target, CHEVRON_TIMING));
+    return () => {
+      cancelAnimation(rotation);
+    };
+  }, [pointingUp, reduceMotion, rotation]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
   return (
-    <View
-      style={[
-        styles.chevronGlyph,
-        pointingUp ? styles.chevronUp : styles.chevronDown,
-      ]}
-    />
+    <Animated.View style={animatedStyle}>
+      <View style={[styles.chevronGlyph, styles.chevronUp]} />
+    </Animated.View>
   );
 }
 
@@ -115,7 +148,10 @@ export function NearestReportHUD({
       </AnimatedPressable>
 
       {expanded && (
-        <View style={styles.detailPanel}>
+        <Animated.View
+          entering={FadeIn.duration(200).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+          style={styles.detailPanel}
+        >
           <View style={styles.detailGrid}>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Waktu</Text>
@@ -152,7 +188,7 @@ export function NearestReportHUD({
               <Text style={styles.focusButtonText}>Lihat Titik di Peta</Text>
             </AnimatedPressable>
           )}
-        </View>
+        </Animated.View>
       )}
     </View>
   );
