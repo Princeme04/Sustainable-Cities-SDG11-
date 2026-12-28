@@ -6,6 +6,7 @@
     "orientation": "default",
     "plugins": [
       "expo-notifications",
+      "expo-status-bar",
       [
         "expo-secure-store",
         {

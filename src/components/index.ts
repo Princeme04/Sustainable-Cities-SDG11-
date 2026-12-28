@@ -1,4 +1,4 @@
-export { ReportMarker } from './map/ReportMarker';
+export { OpenFreeMapView } from './map/OpenFreeMapView';
 export { MapLoadingSkeleton } from './map/MapLoadingSkeleton';
 export { PermissionDeniedBanner } from './map/PermissionDeniedBanner';
 export { NearestReportHUD } from './map/NearestReportHUD';

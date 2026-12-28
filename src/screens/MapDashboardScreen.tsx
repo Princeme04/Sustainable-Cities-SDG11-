@@ -26,12 +26,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Circle, type MapPressEvent, type Region } from 'react-native-maps';
 import { useCivicStore } from '../store/useCivicStore';
 import { requestLocationForMap, useLocationTracking } from '../hooks/useLocationTracking';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { calculateHaversineDistance } from '../utils/spatial';
-import { ReportMarker } from '../components/map/ReportMarker';
+import { OpenFreeMapView, type OpenFreeMapHandle } from '../components/map/OpenFreeMapView';
+import type { MapRegion } from '../components/map/openFreeMapHelpers';
 import { PermissionDeniedBanner } from '../components/map/PermissionDeniedBanner';
 import { NearestReportHUD } from '../components/map/NearestReportHUD';
 import { MapLoadingSkeleton } from '../components/map/MapLoadingSkeleton';
@@ -40,7 +40,7 @@ import { ReportDetailsModal } from '../components/map/ReportDetailsModal';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
 import { CategoryDropdown } from '../components/ui/CategoryDropdown';
 import { groupRelatedCategories, SEVERITY_META } from '../utils/categoryGrouping';
-import type { Coordinates, CivicReport, RiskLevel } from '../types/civic';
+import type { Coordinates, CivicReport } from '../types/civic';
 import { reportSearch } from '../services/reportSearch';
 import {
   fetchCivicReports,
@@ -64,18 +64,6 @@ const LANDSCAPE_HUD_WIDTH = 352;
 const HANDLE_HIT_SLOP = { top: 6, bottom: 14, left: 18, right: 18 };
 const REPORT_PROXIMITY_RADIUS_METERS = 150;
 const REPORT_PROXIMITY_RESET_METERS = 250;
-
-const RISK_LEVEL_COLORS: Record<RiskLevel, string> = {
-  MODERATE: 'rgba(255, 193, 7, 0.20)',
-  HIGH: 'rgba(255, 87, 34, 0.25)',
-  EXTREME: 'rgba(211, 47, 47, 0.30)',
-};
-
-const RISK_LEVEL_STROKE_COLORS: Record<RiskLevel, string> = {
-  MODERATE: 'rgba(255, 193, 7, 0.60)',
-  HIGH: 'rgba(255, 87, 34, 0.65)',
-  EXTREME: 'rgba(211, 47, 47, 0.70)',
-};
 
 /**
  * Finds the report closest to the given coordinates.
@@ -403,7 +391,7 @@ export default function MapDashboardScreen() {
     transform: [{ translateX: -(1 - drawerProgress.value) * sidebarWidth }],
   }));
 
-  const mapRef = useRef<MapView>(null);
+  const mapRef = useRef<OpenFreeMapHandle>(null);
   const userLocationRef = useRef(userLocation);
   const hasAnimatedToUserRef = useRef(false);
 
@@ -414,7 +402,7 @@ export default function MapDashboardScreen() {
   const mapCenter = userLocation ?? MALANG_FALLBACK;
 
   // Stable initial region computed once on mount to prevent MapView prop churn
-  const initialRegion: Region = useMemo(
+  const initialRegion: MapRegion = useMemo(
     () => ({
       latitude: (userLocation ?? MALANG_FALLBACK).latitude,
       longitude: (userLocation ?? MALANG_FALLBACK).longitude,
@@ -463,9 +451,8 @@ export default function MapDashboardScreen() {
   }, []);
 
   const handleMapPress = useCallback(
-    (event: MapPressEvent) => {
+    (tappedCoordinate: Coordinates) => {
       if (!isPickingCoordinates) return;
-      const tappedCoordinate = event.nativeEvent.coordinate;
       setPickerDraftCoordinates(tappedCoordinate);
       mapRef.current?.animateToRegion(
         {
@@ -528,30 +515,6 @@ export default function MapDashboardScreen() {
       );
     }
   }, [userLocation]);
-
-  // Memoize hazard zone circles to avoid recreating native elements on map renders
-  const renderedHazardZones = useMemo(
-    () =>
-      hazardZones.map((zone) => (
-        <Circle
-          key={zone.id}
-          center={zone.center}
-          radius={zone.radiusMeters}
-          fillColor={RISK_LEVEL_COLORS[zone.riskLevel]}
-          strokeColor={RISK_LEVEL_STROKE_COLORS[zone.riskLevel]}
-          strokeWidth={2}
-        />
-      )),
-    [hazardZones],
-  );
-
-  // Memoize report markers to prevent re-instantiating marker components when user location moves
-  const renderedMarkers = useMemo(
-    () => filteredReports.map((report) => (
-      <ReportMarker key={report.id} report={report} onSelect={setSelectedReport} />
-    )),
-    [filteredReports],
-  );
 
   const isPermissionDenied =
     permissionStatus === 'denied' || permissionStatus === 'restricted';
@@ -714,14 +677,17 @@ export default function MapDashboardScreen() {
     >
       <View style={styles.responsiveShell}>
         <View style={styles.mapContainer}>
-          <MapView
+          <OpenFreeMapView
             ref={mapRef}
-            style={styles.map}
             initialRegion={initialRegion}
+            reports={filteredReports}
+            hazardZones={hazardZones}
+            userLocation={userLocation}
             showsUserLocation={!isPermissionDenied}
-            showsMyLocationButton
+            isPickingCoordinates={isPickingCoordinates}
             onMapReady={handleMapReady}
-            onPress={handleMapPress}
+            onMapPress={handleMapPress}
+            onSelectReport={setSelectedReport}
             onRegionChangeComplete={(region) => {
               if (isPickingCoordinates) {
                 setPickerDraftCoordinates({
@@ -730,10 +696,7 @@ export default function MapDashboardScreen() {
                 });
               }
             }}
-          >
-            {renderedHazardZones}
-            {renderedMarkers}
-          </MapView>
+          />
 
           {isLandscape ? (
             <Animated.View
