@@ -1,4 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
+import { createSingleFlight } from './supabaseHelpers';
+
+const refreshFlight = createSingleFlight<SupabaseSession>();
 
 const authBaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL
   ? `${process.env.EXPO_PUBLIC_SUPABASE_URL}/auth/v1`
@@ -95,11 +98,13 @@ export async function getValidSupabaseAccessToken(): Promise<string | null> {
 }
 
 async function refreshSession(session: SupabaseSession): Promise<SupabaseSession> {
-  const refreshed = await request<SupabaseSession>('/token?grant_type=refresh_token', {
-    refresh_token: session.refresh_token,
+  return refreshFlight.run(async () => {
+    const refreshed = await request<SupabaseSession>('/token?grant_type=refresh_token', {
+      refresh_token: session.refresh_token,
+    });
+    await saveSession(refreshed);
+    return refreshed;
   });
-  await saveSession(refreshed);
-  return refreshed;
 }
 
 export async function getSupabaseAccount(): Promise<SupabaseAccount | null> {

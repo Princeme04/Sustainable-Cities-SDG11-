@@ -1,5 +1,6 @@
 import type { CivicReport } from '../types/civic';
 import { getValidSupabaseAccessToken } from './supabaseAuth';
+import { hasSupabaseConfig } from './supabaseHelpers';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -10,7 +11,7 @@ const requestHeaders = {
   'Content-Type': 'application/json',
 };
 const POLL_INTERVAL_MS = 15_000;
-export const isSupabaseConfigured = Boolean(restUrl && supabasePublishableKey);
+export const isSupabaseConfigured = hasSupabaseConfig(supabaseUrl, supabasePublishableKey);
 
 interface ReportRow {
   id: string;
@@ -66,7 +67,7 @@ function toReportRow(report: CivicReport): ReportRow {
 }
 
 export async function fetchCivicReports(): Promise<CivicReport[]> {
-  if (!restUrl) return [];
+  if (!isSupabaseConfigured || !restUrl) return [];
   const response = await fetch(`${restUrl}?select=*&order=reported_at.desc&limit=500`, {
     headers: requestHeaders,
   });
@@ -75,7 +76,7 @@ export async function fetchCivicReports(): Promise<CivicReport[]> {
 }
 
 export async function uploadCivicReport(report: CivicReport): Promise<void> {
-  if (!restUrl) throw new Error('Layanan laporan sedang tidak tersedia.');
+  if (!isSupabaseConfigured || !restUrl) throw new Error('Layanan laporan sedang tidak tersedia.');
   const response = await fetch(`${restUrl}?on_conflict=id`, {
     method: 'POST',
     headers: { ...requestHeaders, Prefer: 'resolution=ignore-duplicates,return=representation' },

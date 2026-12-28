@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
@@ -26,15 +26,27 @@ const blankSummary: ReportReactionSummary = {
 };
 
 export function ReportDetailsModal({ report, onClose }: ReportDetailsModalProps) {
+  if (!report) return null;
+  return <ReportDetailsContent key={report.id} report={report} onClose={onClose} />;
+}
+
+function ReportDetailsContent({ report, onClose }: { report: CivicReport; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const [summary, setSummary] = useState(blankSummary);
   const [loading, setLoading] = useState(true);
   const [busyReaction, setBusyReaction] = useState<ReportReaction | null>(null);
   const [error, setError] = useState('');
-  const reportId = report?.id;
+  const reportId = report.id;
+  const activeReportIdRef = useRef<string>(reportId);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    if (!reportId) return;
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    activeReportIdRef.current = reportId;
     let active = true;
     let firstLoad = true;
     const refresh = () => {
@@ -53,20 +65,27 @@ export function ReportDetailsModal({ report, onClose }: ReportDetailsModalProps)
     return () => { active = false; clearInterval(timer); };
   }, [reportId]);
 
-  if (!report) return null;
   const severity = SEVERITY_META[report.severity];
 
   const react = async (reaction: ReportReaction) => {
+    const currentReportId = report.id;
     setBusyReaction(reaction);
     setError('');
     const active = reaction === 'like' ? summary.didLike : summary.didDislike;
     try {
-      setSummary(await toggleReportReaction(report.id, reaction, active));
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const nextSummary = await toggleReportReaction(currentReportId, reaction, active);
+      if (isMountedRef.current && activeReportIdRef.current === currentReportId) {
+        setSummary(nextSummary);
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Reaksi gagal disimpan.');
+      if (isMountedRef.current && activeReportIdRef.current === currentReportId) {
+        setError(reason instanceof Error ? reason.message : 'Reaksi gagal disimpan.');
+      }
     } finally {
-      setBusyReaction(null);
+      if (isMountedRef.current && activeReportIdRef.current === currentReportId) {
+        setBusyReaction(null);
+      }
     }
   };
 
@@ -138,7 +157,7 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   severityBadge: { borderRadius: 7, paddingHorizontal: 9, paddingVertical: 5 },
   severityText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
-  closeButton: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9, backgroundColor: '#F1F5F9' },
+  closeButton: { minHeight: 44, minWidth: 44, paddingHorizontal: 14, borderRadius: 9, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
   closeText: { color: '#475569', fontSize: 12, fontWeight: '700' },
   category: { color: '#0F766E', fontSize: 12, fontWeight: '700', marginTop: 14 },
   title: { color: '#0F172A', fontSize: 20, lineHeight: 26, fontWeight: '800', marginTop: 5 },
@@ -146,7 +165,7 @@ const styles = StyleSheet.create({
   trustBox: { marginTop: 18, padding: 14, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
   trustTitle: { color: '#0F172A', fontSize: 14, fontWeight: '800' },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  reactionButton: { minHeight: 38, paddingHorizontal: 11, borderRadius: 10, borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  reactionButton: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   reactionActive: { borderColor: '#0F766E', backgroundColor: '#CCFBF1' },
   reactionText: { color: '#334155', fontSize: 11, fontWeight: '700' },
   reactionTextActive: { color: '#0F766E' },

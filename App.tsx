@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Image, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Animated, {
@@ -50,6 +50,19 @@ function AppShell() {
   const hydrateOfflineReports = useCivicStore((s) => s.hydrateOfflineReports);
 
   const isProfileOpen = screen === 'profile';
+
+  useEffect(() => {
+    Keyboard.dismiss();
+  }, [isProfileOpen]);
+
+  useEffect(() => {
+    if (!isProfileOpen) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setScreen('map');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isProfileOpen]);
 
   useEffect(() => {
     const target = isProfileOpen ? 1 : 0;
@@ -108,6 +121,7 @@ function AppShell() {
       >
         <AnimatedPressable
           accessibilityRole="tab"
+          accessibilityLabel="Buka peta"
           accessibilityState={{ selected: screen === 'map' }}
           onPress={() => { void Haptics.selectionAsync(); setScreen('map'); }}
           style={[styles.tab, screen === 'map' && styles.activeTab]}

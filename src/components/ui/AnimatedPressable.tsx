@@ -28,6 +28,7 @@ export function AnimatedPressable({
   scaleTo = 0.96,
   onPressIn,
   onPressOut,
+  disabled,
   style,
   children,
   ...rest
@@ -36,14 +37,14 @@ export function AnimatedPressable({
   const scale = useSharedValue(1);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (reduceMotion || disabled) {
       cancelAnimation(scale);
       scale.set(1);
     }
     return () => {
       cancelAnimation(scale);
     };
-  }, [reduceMotion, scale]);
+  }, [disabled, reduceMotion, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -68,6 +69,7 @@ export function AnimatedPressable({
   return (
     <AnimatedPressableBase
       {...rest}
+      disabled={disabled}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       style={[style, animatedStyle]}

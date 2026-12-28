@@ -13,11 +13,12 @@ interface PermissionDeniedBannerProps {
 export function PermissionDeniedBanner({ status }: PermissionDeniedBannerProps) {
   const message =
     status === 'denied'
-      ? 'Location permission denied. Showing default area.'
-      : 'Location services are restricted on this device.';
+      ? 'Izin lokasi ditolak. Menampilkan area default.'
+      : 'Layanan lokasi dibatasi pada perangkat ini.';
 
   return (
     <Animated.View
+      accessibilityLiveRegion="polite"
       entering={FadeInUp.duration(260).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
       style={styles.banner}
     >

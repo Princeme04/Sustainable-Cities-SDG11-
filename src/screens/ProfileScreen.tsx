@@ -74,27 +74,35 @@ export default function ProfileScreen() {
   useEffect(() => {
     if (!account) return undefined;
     let mounted = true;
-    void getStoredProfilePhotoUri(account.id).then((uri) => {
-      if (mounted) {
-        setPhotoUri(uri);
-        setSharedPhotoUri(uri);
-      }
-    });
+    void getStoredProfilePhotoUri(account.id)
+      .then((uri) => {
+        if (mounted) {
+          setPhotoUri(uri);
+          setSharedPhotoUri(uri);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setPhotoUri(null);
+          setSharedPhotoUri(null);
+        }
+      });
     return () => { mounted = false; };
   }, [account, setSharedPhotoUri]);
 
   const chooseProfilePhoto = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
-    const selected = result.assets?.[0];
-    if (result.canceled || !selected || !account) return;
+    if (!account) return;
     setPhotoBusy(true);
     setError('');
     try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      const selected = result.assets?.[0];
+      if (result.canceled || !selected) return;
       const savedUri = await saveProfilePhoto(account.id, selected.uri);
       setPhotoUri(savedUri);
       setSharedPhotoUri(savedUri);
@@ -281,7 +289,7 @@ export default function ProfileScreen() {
                   <TextInput value={password} onChangeText={setPassword} placeholder="Masukkan password" placeholderTextColor="#94A3B8" style={styles.input} secureTextEntry autoCapitalize="none" textContentType={mode === 'sign_in' ? 'password' : 'newPassword'} returnKeyType="done" onSubmitEditing={() => void submitAuth()} />
                   {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
                   {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
-                  <AnimatedPressable accessibilityRole="button" disabled={busy || loading} onPress={() => void submitAuth()} style={[styles.primaryButton, (busy || loading) && styles.disabled]}>
+                  <AnimatedPressable accessibilityRole="button" disabled={busy} onPress={() => void submitAuth()} style={[styles.primaryButton, busy && styles.disabled]}>
                     <Text style={styles.primaryButtonText}>{busy ? 'Memproses…' : mode === 'sign_in' ? 'Masuk' : 'Buat akun'}</Text>
                   </AnimatedPressable>
                 </Animated.View>
@@ -306,7 +314,6 @@ const styles = StyleSheet.create({
   inner: { width: '100%', alignSelf: 'center' },
   eyebrow: { color: '#0F766E', fontSize: 11, fontWeight: '800', letterSpacing: 1.3 },
   title: { color: '#0F172A', fontSize: 29, lineHeight: 35, fontWeight: '800', marginTop: 5 },
-  subtitle: { color: '#64748B', fontSize: 14, lineHeight: 20, marginTop: 5, marginBottom: 20 },
   profileCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#E2E8F0' },
   loadingSkeleton: { gap: 14 },
   skeletonHeading: { flex: 1, gap: 8 },
@@ -327,7 +334,7 @@ const styles = StyleSheet.create({
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 7 },
   detailLabel: { color: '#64748B', fontSize: 13 },
   detailValue: { color: '#0F172A', fontSize: 13, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
-  secondaryButton: { marginTop: 14, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#FFF1F2' },
+  secondaryButton: { marginTop: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#FFF1F2' },
   secondaryButtonText: { color: '#BE123C', fontSize: 13, fontWeight: '700' },
   photoButton: { alignSelf: 'flex-start', paddingVertical: 9, paddingHorizontal: 12, marginTop: 10, borderRadius: 10, backgroundColor: '#F0FDFA' },
   photoButtonText: { color: '#0F766E', fontSize: 12, fontWeight: '700' },

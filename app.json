@@ -9,21 +9,21 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "Permitir o Sustainable Cities salvar credenciais com segurança."
+          "faceIDPermission": "Izinkan Sustainable Cities menyimpan kredensial dengan aman."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Permitir o Sustainable Cities tirar fotos para relatórios cívicos.",
-          "microphonePermission": "Microfone não é necessário para relatórios fotográficos.",
+          "cameraPermission": "Izinkan Sustainable Cities mengambil foto untuk laporan warga.",
+          "microphonePermission": "Mikrofon tidak diperlukan untuk laporan foto.",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Permitir o Sustainable Cities mostrar sua localização no mapa enquanto o app é usado."
+          "locationWhenInUsePermission": "Izinkan Sustainable Cities menampilkan lokasi Anda di peta saat aplikasi digunakan."
         }
       ]
     ],

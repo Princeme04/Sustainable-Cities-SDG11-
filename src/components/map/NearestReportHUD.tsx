@@ -297,10 +297,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     transform: [{ rotate: '45deg' }],
   },
-  chevronDown: {
-    marginBottom: 2,
-    transform: [{ rotate: '225deg' }],
-  },
   detailPanel: {
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',

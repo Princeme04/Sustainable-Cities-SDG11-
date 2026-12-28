@@ -115,7 +115,7 @@ export function CategoryDropdown({
             ]}
           >
             <View style={styles.menuHeader}>
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.menuTitle}>{menuTitle}</Text>
                 <Text style={styles.menuSubtitle}>
                   Geser daftar untuk melihat semua kategori ({groups.length})

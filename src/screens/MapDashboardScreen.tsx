@@ -394,6 +394,7 @@ export default function MapDashboardScreen() {
   const portraitDrawerStyle = useAnimatedStyle(() => {
     const distance = drawerHeight.value;
     return {
+      opacity: distance === 0 && drawerProgress.value === 0 ? 0 : 1,
       transform: [{ translateY: -(1 - drawerProgress.value) * distance }],
     };
   });
@@ -739,13 +740,14 @@ export default function MapDashboardScreen() {
               pointerEvents={isPickingCoordinates ? 'none' : 'box-none'}
               style={[
                 styles.landscapeSidebarOverlay,
-                { width: sidebarWidth },
                 landscapeDrawerStyle,
               ]}
             >
               <View
                 pointerEvents={shouldShowDrawer ? 'auto' : 'none'}
-                style={[styles.landscapeSidebar, { paddingLeft: insets.left }]}
+                accessibilityElementsHidden={!shouldShowDrawer}
+                importantForAccessibility={shouldShowDrawer ? 'auto' : 'no-hide-descendants'}
+                style={[styles.landscapeSidebar, { width: sidebarWidth, paddingLeft: insets.left }]}
               >
                 <ScrollView
                   contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 15) }}
@@ -775,6 +777,8 @@ export default function MapDashboardScreen() {
             >
               <View
                 pointerEvents={shouldShowDrawer ? 'auto' : 'none'}
+                accessibilityElementsHidden={!shouldShowDrawer}
+                importantForAccessibility={shouldShowDrawer ? 'auto' : 'no-hide-descendants'}
                 onLayout={(event) => {
                   const nextHeight = event.nativeEvent.layout.height;
                   if (nextHeight > 0) drawerHeight.set(nextHeight);
@@ -892,9 +896,6 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'column',
   },
-  responsiveShellLandscape: {
-    flexDirection: 'row',
-  },
   topDrawerOverlay: {
     position: 'absolute',
     top: 0,
@@ -917,10 +918,10 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: 0,
+    flexDirection: 'row',
     zIndex: 12,
   },
   landscapeSidebar: {
-    flex: 1,
     backgroundColor: '#FFFFFF',
     borderRightWidth: 1,
     borderRightColor: '#CBD5E1',
@@ -938,7 +939,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   drawerHandle: {
-    position: 'absolute',
     zIndex: 12,
     elevation: 8,
     flexDirection: 'row',
@@ -953,10 +953,10 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   drawerHandlePortrait: {
-    bottom: -27,
+    marginTop: -1,
     alignSelf: 'center',
     minWidth: 64,
-    height: 28,
+    minHeight: 32,
     paddingTop: 2,
     paddingHorizontal: 18,
     borderWidth: 1,
@@ -965,9 +965,9 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 14,
   },
   drawerHandleLandscape: {
-    right: -27,
-    top: '44%',
-    width: 28,
+    marginLeft: -1,
+    alignSelf: 'center',
+    minWidth: 32,
     minHeight: 58,
     paddingLeft: 2,
     borderWidth: 1,
@@ -984,10 +984,6 @@ const styles = StyleSheet.create({
   },
   handleChevronUp: {
     transform: [{ translateY: 2 }, { rotate: '45deg' }],
-  },
-  handleChevronDown: {
-    marginBottom: 4,
-    transform: [{ rotate: '225deg' }],
   },
   activeFilterDot: {
     width: 6,
