@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from '../ui/AnimatedPressable';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -79,7 +79,7 @@ export function ReportPhotoModal({ report, onClose }: ReportPhotoModalProps) {
         />
 
         <Animated.View
-          entering={FadeIn.duration(180)}
+          entering={FadeIn.duration(220).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
           style={[styles.dialog, { maxWidth: cardMaxWidth }]}
         >
           <View style={styles.topBar}>

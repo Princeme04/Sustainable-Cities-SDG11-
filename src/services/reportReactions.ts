@@ -21,7 +21,7 @@ const emptySummary: ReportReactionSummary = {
 };
 
 async function reactionRequest(path: string, method = 'GET', body?: Record<string, unknown>): Promise<Response> {
-  if (!supabaseUrl || !publishableKey) throw new Error('Supabase belum dikonfigurasi.');
+  if (!supabaseUrl || !publishableKey) throw new Error('Layanan sedang tidak tersedia. Coba lagi nanti.');
   const token = await getValidSupabaseAccessToken();
   const response = await fetch(path, {
     method,
@@ -66,9 +66,9 @@ export async function toggleReportReaction(
   reaction: ReportReaction,
   currentlyActive: boolean,
 ): Promise<ReportReactionSummary> {
-  if (!reactionsUrl) throw new Error('Supabase belum dikonfigurasi.');
+  if (!reactionsUrl) throw new Error('Layanan sedang tidak tersedia. Coba lagi nanti.');
   const account = await getSupabaseAccount();
-  if (!account) throw new Error('Masuk ke akun Supabase dari tab Profil untuk memberi reaksi.');
+  if (!account) throw new Error('Masuk ke akun dari tab Profil untuk memberi reaksi.');
 
   const query = `report_id=eq.${encodeURIComponent(reportId)}&user_id=eq.${encodeURIComponent(account.id)}&reaction=eq.${reaction}`;
   if (currentlyActive) {

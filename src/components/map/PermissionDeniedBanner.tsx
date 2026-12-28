@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, StyleSheet } from 'react-native';
-import Animated, { FadeInUp } from 'react-native-reanimated';
+import Animated, { Easing, FadeInUp, ReduceMotion } from 'react-native-reanimated';
 
 interface PermissionDeniedBannerProps {
   status: 'denied' | 'restricted';
@@ -17,7 +17,10 @@ export function PermissionDeniedBanner({ status }: PermissionDeniedBannerProps) 
       : 'Location services are restricted on this device.';
 
   return (
-    <Animated.View entering={FadeInUp.duration(260)} style={styles.banner}>
+    <Animated.View
+      entering={FadeInUp.duration(260).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+      style={styles.banner}
+    >
       <Text style={styles.text}>{message}</Text>
     </Animated.View>
   );

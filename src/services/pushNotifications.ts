@@ -7,7 +7,7 @@ const projectUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '';
 
 export async function registerPushNotifications(): Promise<string> {
-  if (!projectUrl || !publishableKey) throw new Error('Supabase belum dikonfigurasi.');
+  if (!projectUrl || !publishableKey) throw new Error('Layanan notifikasi sedang tidak tersedia.');
   const account = await getSupabaseAccount();
   if (!account) throw new Error('Masuk terlebih dahulu untuk mengaktifkan notifikasi.');
 
@@ -28,10 +28,10 @@ export async function registerPushNotifications(): Promise<string> {
   }
 
   const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
-  if (!projectId) throw new Error('Tambahkan EXPO_PUBLIC_EAS_PROJECT_ID setelah proyek EAS dibuat.');
+  if (!projectId) throw new Error('Layanan notifikasi belum tersedia pada perangkat ini.');
   const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   const accessToken = await getValidSupabaseAccessToken();
-  if (!accessToken) throw new Error('Sesi Supabase berakhir. Masuk kembali.');
+  if (!accessToken) throw new Error('Sesi akun berakhir. Silakan masuk kembali.');
   const response = await fetch(`${projectUrl}/rest/v1/push_tokens?on_conflict=user_id,expo_push_token`, {
     method: 'POST',
     headers: {

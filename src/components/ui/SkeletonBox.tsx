@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -27,19 +28,29 @@ export function SkeletonBox({
   style,
 }: SkeletonBoxProps) {
   const reduceMotion = useReducedMotion();
-  const opacity = useSharedValue(reduceMotion ? 0.65 : 0.45);
+  const opacity = useSharedValue(reduceMotion ? 0.65 : 0.42);
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion) {
+      cancelAnimation(opacity);
+      opacity.set(0.65);
+      return;
+    }
 
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0.95, { duration: 750, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.45, { duration: 750, easing: Easing.inOut(Easing.ease) }),
+    opacity.set(
+      withRepeat(
+        withSequence(
+          withTiming(0.88, { duration: 850, easing: Easing.inOut(Easing.sin) }),
+          withTiming(0.42, { duration: 850, easing: Easing.inOut(Easing.sin) }),
+        ),
+        -1,
+        false,
       ),
-      -1,
-      false,
     );
+
+    return () => {
+      cancelAnimation(opacity);
+    };
   }, [opacity, reduceMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({

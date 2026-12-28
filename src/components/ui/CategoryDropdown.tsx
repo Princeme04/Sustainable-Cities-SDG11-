@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from './AnimatedPressable';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
@@ -104,7 +104,7 @@ export function CategoryDropdown({
           />
 
           <Animated.View
-            entering={FadeIn.duration(160)}
+            entering={FadeIn.duration(200).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
             style={[
               styles.menuCard,
               {

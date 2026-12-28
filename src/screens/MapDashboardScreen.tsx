@@ -9,7 +9,21 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeIn,
+  FadeInDown,
+  FadeInUp,
+  FadeOut,
+  FadeOutDown,
+  FadeOutUp,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Circle, type MapPressEvent, type Region } from 'react-native-maps';
@@ -87,9 +101,32 @@ function findNearestReport(
   return { report: nearestReport, distanceMeters: shortestDistance };
 }
 
+const ENTER_CUBIC = Easing.out(Easing.cubic);
+const EXIT_CUBIC = Easing.in(Easing.cubic);
+const DRAWER_ENTER_MS = 220;
+const DRAWER_EXIT_MS = 180;
+const DRAWER_SLIDE_TIMING = {
+  duration: 280,
+  easing: Easing.bezier(0.22, 1, 0.36, 1),
+  reduceMotion: ReduceMotion.System,
+};
+const CHEVRON_TIMING = {
+  duration: 260,
+  easing: Easing.bezier(0.22, 1, 0.36, 1),
+  reduceMotion: ReduceMotion.System,
+};
+
+function getChevronTargetRotation(isLandscape: boolean, collapsed: boolean): number {
+  if (isLandscape) {
+    return collapsed ? 90 : -90;
+  }
+  return collapsed ? 180 : 0;
+}
+
 /**
- * Attached pull-tab handle mounted at the center-bottom edge of the filter drawer
- * with ^ (open -> close) and inverted ^ (closed -> open) chevron indicator.
+ * Attached pull-tab handle mounted at the center-bottom (portrait) or
+ * center-right (landscape) edge of the filter drawer with a smoothly rotating
+ * chevron indicator that follows orientation and open/closed state.
  */
 function DrawerToggleHandle({
   collapsed,
@@ -102,6 +139,26 @@ function DrawerToggleHandle({
   isLandscape: boolean;
   onToggle: () => void;
 }) {
+  const reduceMotion = useReducedMotion();
+  const rotation = useSharedValue(getChevronTargetRotation(isLandscape, collapsed));
+
+  useEffect(() => {
+    const target = getChevronTargetRotation(isLandscape, collapsed);
+    if (reduceMotion) {
+      cancelAnimation(rotation);
+      rotation.set(target);
+      return;
+    }
+    rotation.set(withTiming(target, CHEVRON_TIMING));
+    return () => {
+      cancelAnimation(rotation);
+    };
+  }, [collapsed, isLandscape, reduceMotion, rotation]);
+
+  const chevronRotateStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
   return (
     <AnimatedPressable
       scaleTo={0.96}
@@ -117,13 +174,16 @@ function DrawerToggleHandle({
         isLandscape ? styles.drawerHandleLandscape : styles.drawerHandlePortrait,
       ]}
     >
-      <View
-        style={[
-          styles.handleChevron,
-          collapsed ? styles.handleChevronDown : styles.handleChevronUp,
-        ]}
-      />
-      {collapsed && hasActiveFilter && <View style={styles.activeFilterDot} />}
+      <Animated.View style={chevronRotateStyle}>
+        <View style={[styles.handleChevron, styles.handleChevronUp]} />
+      </Animated.View>
+      {collapsed && hasActiveFilter && (
+        <Animated.View
+          entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}
+          style={styles.activeFilterDot}
+        />
+      )}
     </AnimatedPressable>
   );
 }
@@ -144,24 +204,38 @@ function MapCoordinatePickerOverlay({
 }) {
   return (
     <>
-      <View style={styles.pickerTopCard} pointerEvents="none">
+      <Animated.View
+        entering={FadeInUp.duration(DRAWER_ENTER_MS).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
+        exiting={FadeOutUp.duration(DRAWER_EXIT_MS).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
+        style={styles.pickerTopCard}
+        pointerEvents="none"
+      >
         <Text style={styles.pickerTopTitle}>Pilih Titik Lokasi Kejadian</Text>
         <Text style={styles.pickerTopSubtitle}>
           Geser peta atau ketuk titik lokasi ·{' '}
           {coordinates.latitude.toFixed(COORDINATE_DECIMALS)},{' '}
           {coordinates.longitude.toFixed(COORDINATE_DECIMALS)}
         </Text>
-      </View>
+      </Animated.View>
 
-      <View pointerEvents="none" style={styles.mapCenterPinWrap}>
+      <Animated.View
+        entering={FadeIn.duration(200).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
+        exiting={FadeOut.duration(140).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
+        pointerEvents="none"
+        style={styles.mapCenterPinWrap}
+      >
         <View style={styles.mapPinHead}>
           <View style={styles.mapPinInnerDot} />
         </View>
         <View style={styles.mapPinStem} />
         <View style={styles.mapPinShadow} />
-      </View>
+      </Animated.View>
 
-      <View style={[styles.pickerBottomBar, { bottom: Math.max(bottomInset, 12) + 12 }]}>
+      <Animated.View
+        entering={FadeInDown.duration(DRAWER_ENTER_MS).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
+        exiting={FadeOutDown.duration(DRAWER_EXIT_MS).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
+        style={[styles.pickerBottomBar, { bottom: Math.max(bottomInset, 12) + 12 }]}
+      >
         <AnimatedPressable
           accessibilityRole="button"
           accessibilityLabel="Batal memilih titik peta"
@@ -179,7 +253,7 @@ function MapCoordinatePickerOverlay({
         >
           <Text style={styles.pickerConfirmText}>Gunakan Titik Ini</Text>
         </AnimatedPressable>
-      </View>
+      </Animated.View>
     </>
   );
 }
@@ -298,6 +372,36 @@ export default function MapDashboardScreen() {
     };
   }, [addReport, setReportsConnection]);
 
+  const reduceMotion = useReducedMotion();
+  const drawerProgress = useSharedValue(1);
+  const drawerHeight = useSharedValue(0);
+  const sidebarWidth = isTablet ? 360 : 300;
+  const shouldShowDrawer = !isControlsCollapsed && !isPickingCoordinates;
+
+  useEffect(() => {
+    const target = shouldShowDrawer ? 1 : 0;
+    if (reduceMotion) {
+      cancelAnimation(drawerProgress);
+      drawerProgress.set(target);
+      return;
+    }
+    drawerProgress.set(withTiming(target, DRAWER_SLIDE_TIMING));
+    return () => {
+      cancelAnimation(drawerProgress);
+    };
+  }, [drawerProgress, reduceMotion, shouldShowDrawer]);
+
+  const portraitDrawerStyle = useAnimatedStyle(() => {
+    const distance = drawerHeight.value;
+    return {
+      transform: [{ translateY: -(1 - drawerProgress.value) * distance }],
+    };
+  });
+
+  const landscapeDrawerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -(1 - drawerProgress.value) * sidebarWidth }],
+  }));
+
   const mapRef = useRef<MapView>(null);
   const userLocationRef = useRef(userLocation);
   const hasAnimatedToUserRef = useRef(false);
@@ -396,12 +500,15 @@ export default function MapDashboardScreen() {
     setIsMapReady(true);
     if (userLocationRef.current && !hasAnimatedToUserRef.current && mapRef.current) {
       hasAnimatedToUserRef.current = true;
-      mapRef.current.animateToRegion({
-        latitude: userLocationRef.current.latitude,
-        longitude: userLocationRef.current.longitude,
-        latitudeDelta: DEFAULT_DELTA,
-        longitudeDelta: DEFAULT_DELTA,
-      });
+      mapRef.current.animateToRegion(
+        {
+          latitude: userLocationRef.current.latitude,
+          longitude: userLocationRef.current.longitude,
+          latitudeDelta: DEFAULT_DELTA,
+          longitudeDelta: DEFAULT_DELTA,
+        },
+        FOCUS_ANIMATION_MS,
+      );
     }
   }, []);
 
@@ -409,12 +516,15 @@ export default function MapDashboardScreen() {
   useEffect(() => {
     if (userLocation && !hasAnimatedToUserRef.current && mapRef.current) {
       hasAnimatedToUserRef.current = true;
-      mapRef.current.animateToRegion({
-        latitude: userLocation.latitude,
-        longitude: userLocation.longitude,
-        latitudeDelta: DEFAULT_DELTA,
-        longitudeDelta: DEFAULT_DELTA,
-      });
+      mapRef.current.animateToRegion(
+        {
+          latitude: userLocation.latitude,
+          longitude: userLocation.longitude,
+          latitudeDelta: DEFAULT_DELTA,
+          longitudeDelta: DEFAULT_DELTA,
+        },
+        FOCUS_ANIMATION_MS,
+      );
     }
   }, [userLocation]);
 
@@ -464,14 +574,19 @@ export default function MapDashboardScreen() {
             returnKeyType="search"
           />
           {searchText.length > 0 && (
-            <AnimatedPressable
-              accessibilityRole="button"
-              accessibilityLabel="Hapus pencarian"
-              onPress={() => setSearchText('')}
-              style={styles.clearButton}
+            <Animated.View
+              entering={FadeIn.duration(150).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
+              exiting={FadeOut.duration(120).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
             >
-              <Text style={styles.clearButtonText}>✕</Text>
-            </AnimatedPressable>
+              <AnimatedPressable
+                accessibilityRole="button"
+                accessibilityLabel="Hapus pencarian"
+                onPress={() => setSearchText('')}
+                style={styles.clearButton}
+              >
+                <Text style={styles.clearButtonText}>✕</Text>
+              </AnimatedPressable>
+            </Animated.View>
           )}
         </View>
 
@@ -503,7 +618,11 @@ export default function MapDashboardScreen() {
         </View>
 
         {hasActiveFilter && (
-          <View style={styles.resultsContainer}>
+          <Animated.View
+            entering={FadeIn.duration(200).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
+            exiting={FadeOut.duration(150).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
+            style={styles.resultsContainer}
+          >
             {filteredReports.length === 0 ? (
               <View style={styles.emptySearch}>
                 <Text style={styles.emptySearchText}>
@@ -551,14 +670,14 @@ export default function MapDashboardScreen() {
                 ))}
               </ScrollView>
             )}
-          </View>
+          </Animated.View>
         )}
       </View>
 
       {permissionStatus === 'undetermined' && userLocation === null && (
         <Animated.View
-          entering={FadeIn.duration(240)}
-          exiting={FadeOut.duration(180)}
+          entering={FadeIn.duration(240).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOut.duration(180).easing(Easing.in(Easing.cubic)).reduceMotion(ReduceMotion.System)}
           style={styles.locationPrompt}
         >
           <Text style={styles.promptTitle}>Gunakan lokasi Anda?</Text>
@@ -592,38 +711,7 @@ export default function MapDashboardScreen() {
           : 0
       }
     >
-      <View style={[styles.responsiveShell, isLandscape && styles.responsiveShellLandscape]}>
-        {!isControlsCollapsed &&
-          !isPickingCoordinates &&
-          (isLandscape ? (
-            <ScrollView
-              style={[
-                styles.landscapeSidebar,
-                {
-                  width: isTablet ? 360 : 300,
-                  paddingLeft: insets.left,
-                },
-              ]}
-              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 15) }}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {controlsContent}
-            </ScrollView>
-          ) : (
-            <View
-              style={[
-                styles.topDrawer,
-                {
-                  paddingLeft: insets.left,
-                  paddingRight: insets.right,
-                },
-              ]}
-            >
-              {controlsContent}
-            </View>
-          ))}
-
+      <View style={styles.responsiveShell}>
         <View style={styles.mapContainer}>
           <MapView
             ref={mapRef}
@@ -646,16 +734,74 @@ export default function MapDashboardScreen() {
             {renderedMarkers}
           </MapView>
 
-          {!isPickingCoordinates && (
-            <DrawerToggleHandle
-              collapsed={isControlsCollapsed}
-              hasActiveFilter={hasActiveFilter}
-              isLandscape={isLandscape}
-              onToggle={() => {
-                if (!isControlsCollapsed) Keyboard.dismiss();
-                setIsControlsCollapsed((collapsed) => !collapsed);
-              }}
-            />
+          {isLandscape ? (
+            <Animated.View
+              pointerEvents={isPickingCoordinates ? 'none' : 'box-none'}
+              style={[
+                styles.landscapeSidebarOverlay,
+                { width: sidebarWidth },
+                landscapeDrawerStyle,
+              ]}
+            >
+              <View
+                pointerEvents={shouldShowDrawer ? 'auto' : 'none'}
+                style={[styles.landscapeSidebar, { paddingLeft: insets.left }]}
+              >
+                <ScrollView
+                  contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 15) }}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {controlsContent}
+                </ScrollView>
+              </View>
+
+              {!isPickingCoordinates && (
+                <DrawerToggleHandle
+                  collapsed={isControlsCollapsed}
+                  hasActiveFilter={hasActiveFilter}
+                  isLandscape
+                  onToggle={() => {
+                    if (!isControlsCollapsed) Keyboard.dismiss();
+                    setIsControlsCollapsed((collapsed) => !collapsed);
+                  }}
+                />
+              )}
+            </Animated.View>
+          ) : (
+            <Animated.View
+              pointerEvents={isPickingCoordinates ? 'none' : 'box-none'}
+              style={[styles.topDrawerOverlay, portraitDrawerStyle]}
+            >
+              <View
+                pointerEvents={shouldShowDrawer ? 'auto' : 'none'}
+                onLayout={(event) => {
+                  const nextHeight = event.nativeEvent.layout.height;
+                  if (nextHeight > 0) drawerHeight.set(nextHeight);
+                }}
+                style={[
+                  styles.topDrawer,
+                  {
+                    paddingLeft: insets.left,
+                    paddingRight: insets.right,
+                  },
+                ]}
+              >
+                {controlsContent}
+              </View>
+
+              {!isPickingCoordinates && (
+                <DrawerToggleHandle
+                  collapsed={isControlsCollapsed}
+                  hasActiveFilter={hasActiveFilter}
+                  isLandscape={false}
+                  onToggle={() => {
+                    if (!isControlsCollapsed) Keyboard.dismiss();
+                    setIsControlsCollapsed((collapsed) => !collapsed);
+                  }}
+                />
+              )}
+            </Animated.View>
           )}
 
           {isPickingCoordinates ? (
@@ -666,7 +812,9 @@ export default function MapDashboardScreen() {
               onConfirm={handleConfirmPickedCoordinates}
             />
           ) : (
-            <View
+            <Animated.View
+              entering={FadeInDown.duration(240).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
+              exiting={FadeOutDown.duration(160).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
               pointerEvents="box-none"
               style={[
                 styles.bottomOverlay,
@@ -701,7 +849,7 @@ export default function MapDashboardScreen() {
                   onFocusReport={() => focusReportOnMap(nearestResult.report)}
                 />
               )}
-            </View>
+            </Animated.View>
           )}
         </View>
       </View>
@@ -724,7 +872,10 @@ export default function MapDashboardScreen() {
       />
 
       {!isMapReady && (
-        <Animated.View exiting={FadeOut.duration(260)} style={styles.skeletonOverlay}>
+        <Animated.View
+          exiting={FadeOut.duration(300).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
+          style={styles.skeletonOverlay}
+        >
           <MapLoadingSkeleton />
         </Animated.View>
       )}
@@ -744,22 +895,44 @@ const styles = StyleSheet.create({
   responsiveShellLandscape: {
     flexDirection: 'row',
   },
+  topDrawerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 12,
+  },
   topDrawer: {
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#CBD5E1',
-    zIndex: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  landscapeSidebarOverlay: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 12,
   },
   landscapeSidebar: {
-    flexGrow: 0,
-    flexShrink: 0,
+    flex: 1,
     backgroundColor: '#FFFFFF',
     borderRightWidth: 1,
     borderRightColor: '#CBD5E1',
-    zIndex: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 3, height: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 6,
   },
   mapContainer: {
     flex: 1,
+    overflow: 'hidden',
   },
   map: {
     flex: 1,
@@ -780,7 +953,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   drawerHandlePortrait: {
-    top: -2,
+    bottom: -27,
     alignSelf: 'center',
     minWidth: 64,
     height: 28,
@@ -792,7 +965,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 14,
   },
   drawerHandleLandscape: {
-    left: -2,
+    right: -27,
     top: '44%',
     width: 28,
     minHeight: 58,
@@ -810,8 +983,7 @@ const styles = StyleSheet.create({
     borderColor: '#0F766E',
   },
   handleChevronUp: {
-    marginTop: 4,
-    transform: [{ rotate: '45deg' }],
+    transform: [{ translateY: 2 }, { rotate: '45deg' }],
   },
   handleChevronDown: {
     marginBottom: 4,
