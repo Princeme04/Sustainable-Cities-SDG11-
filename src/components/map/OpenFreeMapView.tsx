@@ -10,7 +10,7 @@ import React, {
 import { StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { AnimatedPressable } from '../ui/AnimatedPressable';
-import { SEVERITY_META } from '../../utils/categoryGrouping';
+import { getCategoryIconKey, SEVERITY_META, type CategoryIconKey } from '../../utils/categoryGrouping';
 import type { CivicReport, Coordinates, HazardZone, RiskLevel } from '../../types/civic';
 import {
   buildBridgeScript,
@@ -44,6 +44,7 @@ interface SerializedMarker {
   longitude: number;
   color: string;
   shortCode: string;
+  iconKey: CategoryIconKey;
   hasPhoto: boolean;
   label: string;
 }
@@ -97,19 +98,23 @@ function buildMapHtml(initialLat: number, initialLng: number, initialZoom: numbe
   html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #e2e8f0; }
   .civic-marker {
     position: relative;
-    width: 34px;
-    height: 34px;
-    border-radius: 17px;
-    border: 2px solid #ffffff;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.30);
     display: flex;
     align-items: center;
     justify-content: center;
     color: #ffffff;
-    font: 800 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+  .civic-marker svg {
+    width: 19px;
+    height: 19px;
+    display: block;
   }
   .civic-photo-dot {
     position: absolute;
@@ -208,6 +213,21 @@ function buildMapHtml(initialLat: number, initialLng: number, initialZoom: numbe
     markerInstances = [];
   }
 
+  var ICON_SVGS = {
+    fire: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 3.5-1.5 5.5-2.5 7-.8 1.2-1 2.2-1 3a3.5 3.5 0 0 0 7 0c0-1.5-.8-2.8-1.5-3.8C15.8 9.2 18 11.4 18 14.5a6 6 0 0 1-12 0c0-3.8 2.5-6.6 6-12.5z"/></svg>',
+    flood: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><path d="M2 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><path d="M12 3l-3.5 5.5a3.5 3.5 0 0 0 7 0L12 3z"/></svg>',
+    road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L8.5 4h7L20 20"/><path d="M12 7v3"/><path d="M12 14v3"/></svg>',
+    walk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><path d="M10 21l2-7 3 3v4"/><path d="M8 12l4-3 3 2 3 1"/></svg>',
+    drain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10"/><path d="M7 13h10"/><path d="M7 17h10"/></svg>',
+    tree: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l-5 7h3l-3 5h10l-3-5h3l-5-7z"/><path d="M12 15v6"/></svg>',
+    landslide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19L10 6l5 8 3-4 3 9H3z"/><circle cx="17" cy="5" r="1.5"/></svg>',
+    lamp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.7.6 1 1.3 1 2.1h5c0-.8.3-1.5 1-2.1A6 6 0 0 0 12 3z"/></svg>',
+    traffic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="3"/><circle cx="12" cy="8" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="16" r="1.2"/></svg>',
+    cable: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+    bridge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h18"/><path d="M5 16v-4a7 7 0 0 1 14 0v4"/><path d="M3 12h18"/><path d="M5 16v3"/><path d="M19 16v3"/></svg>'
+  };
+
   function applyReports() {
     if (!map || !window.maplibregl) return;
     clearMarkers();
@@ -218,7 +238,7 @@ function buildMapHtml(initialLat: number, initialLng: number, initialZoom: numbe
         el.style.backgroundColor = item.color;
         el.setAttribute('role', 'button');
         el.setAttribute('aria-label', item.label || item.shortCode);
-        el.textContent = item.shortCode;
+        el.innerHTML = ICON_SVGS[item.iconKey] || ICON_SVGS.bridge;
         if (item.hasPhoto) {
           var dot = document.createElement('span');
           dot.className = 'civic-photo-dot';
@@ -410,6 +430,7 @@ function serializeReports(reports: CivicReport[]): SerializedMarker[] {
       longitude: report.coordinates.longitude,
       color: meta.color,
       shortCode: meta.shortCode,
+      iconKey: getCategoryIconKey(report.category),
       hasPhoto: Boolean(report.photoUri),
       label: report.title,
     };

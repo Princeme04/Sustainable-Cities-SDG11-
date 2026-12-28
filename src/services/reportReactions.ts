@@ -71,16 +71,35 @@ export async function toggleReportReaction(
     await reactionRequest(`${reactionsUrl}?${query}`, 'DELETE');
   } else {
     // Atomic upsert prevents losing the user's previous vote if the request fails.
-    await reactionRequest(
-      `${reactionsUrl}?on_conflict=report_id,user_id`,
-      'POST',
-      {
-        report_id: reportId,
-        user_id: account.id,
-        reaction,
-      },
-      'resolution=merge-duplicates,return=minimal',
-    );
+    try {
+      await reactionRequest(
+        `${reactionsUrl}?on_conflict=report_id,user_id`,
+        'POST',
+        {
+          report_id: reportId,
+          user_id: account.id,
+          reaction,
+        },
+        'resolution=merge-duplicates,return=minimal',
+      );
+    } catch (reason) {
+      const text = reason instanceof Error ? reason.message.toLowerCase() : '';
+      const isPermissionError = text.includes('permission denied') || text.includes('403');
+      if (!isPermissionError) throw reason;
+      // Fallback for deployments where UPDATE grant migration has not run yet.
+      const userReportQuery = `report_id=eq.${encodeURIComponent(reportId)}&user_id=eq.${encodeURIComponent(account.id)}`;
+      await reactionRequest(`${reactionsUrl}?${userReportQuery}`, 'DELETE');
+      await reactionRequest(
+        reactionsUrl,
+        'POST',
+        {
+          report_id: reportId,
+          user_id: account.id,
+          reaction,
+        },
+        'return=minimal',
+      );
+    }
   }
   return fetchReportReactionSummary(reportId);
 }

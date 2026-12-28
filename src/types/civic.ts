@@ -50,6 +50,7 @@ export interface CivicReport {
   localVaultUri?: string;
   isAnonymous?: boolean;
   reporterLabel?: string;
+  userId?: string;
   watermarkMetadata: WatermarkMetadata;
 }
 

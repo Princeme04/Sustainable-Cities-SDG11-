@@ -18,6 +18,7 @@ import { useResponsiveLayout } from './src/hooks/useResponsiveLayout';
 import { useCivicStore } from './src/store/useCivicStore';
 import { startBackgroundSyncWorker } from './src/services/offlineSyncEngine';
 import { getStoredProfilePhotoUri } from './src/services/profilePhoto';
+import { registerPushNotifications } from './src/services/pushNotifications';
 import { getSupabaseAccount } from './src/services/supabaseAuth';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
@@ -97,12 +98,26 @@ function AppShell() {
 
   useEffect(() => {
     let mounted = true;
-    void getSupabaseAccount().then(async (account) => {
-      const uri = account ? await getStoredProfilePhotoUri(account.id) : null;
-      if (mounted) setProfilePhotoUri(uri);
-    }).catch(() => {
-      if (mounted) setProfilePhotoUri(null);
-    });
+    void (async () => {
+      try {
+        const permission = await Notifications.getPermissionsAsync();
+        if (!permission.granted && permission.canAskAgain) {
+          await Notifications.requestPermissionsAsync();
+        }
+      } catch {
+        // Notification permission prompt must not block app startup.
+      }
+      try {
+        const account = await getSupabaseAccount();
+        const uri = account ? await getStoredProfilePhotoUri(account.id) : null;
+        if (mounted) setProfilePhotoUri(uri);
+        if (account) {
+          void registerPushNotifications().catch(() => undefined);
+        }
+      } catch {
+        if (mounted) setProfilePhotoUri(null);
+      }
+    })();
     return () => { mounted = false; };
   }, [setProfilePhotoUri]);
 

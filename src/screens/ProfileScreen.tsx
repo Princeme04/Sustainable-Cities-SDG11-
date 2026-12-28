@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -10,15 +10,16 @@ import {
   View,
 } from 'react-native';
 import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
-import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
 import { SkeletonBox } from '../components/ui/SkeletonBox';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
-import { useCivicStore, usePendingSyncCount } from '../store/useCivicStore';
+import { useCivicStore } from '../store/useCivicStore';
 import { getStoredProfilePhotoUri, saveProfilePhoto } from '../services/profilePhoto';
 import { registerPushNotifications } from '../services/pushNotifications';
+import { fetchUserProfileStats, type UserProfileStats } from '../services/supabaseReports';
 import {
   getSupabaseAccount,
   signInWithEmail,
@@ -30,21 +31,25 @@ import {
 type AuthMode = 'sign_in' | 'sign_up';
 
 function initials(name: string): string {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'CP';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (parts[0]?.[0] ?? 'P').concat(parts[1]?.[0] ?? '').toUpperCase();
 }
 
-function readableAuthError(message: string): string {
-  if (/invalid login credentials/i.test(message)) return 'Email atau password salah.';
-  if (/user already registered/i.test(message)) return 'Email ini sudah terdaftar. Silakan masuk.';
-  if (/password should be at least/i.test(message)) return 'Password belum memenuhi panjang minimum.';
-  return message;
+function readableAuthError(raw: string): string {
+  const message = raw.toLowerCase();
+  if (message.includes('invalid login') || message.includes('invalid_credentials')) return 'Email atau password salah.';
+  if (message.includes('email not confirmed')) return 'Konfirmasi email terlebih dahulu sebelum masuk.';
+  if (message.includes('already registered') || message.includes('user already exists')) return 'Email ini sudah terdaftar. Silakan masuk.';
+  if (message.includes('password should be')) return 'Password terlalu pendek. Gunakan minimal 6 karakter.';
+  if (message.includes('invalid email')) return 'Format email tidak valid.';
+  if (message.includes('network')) return 'Tidak ada koneksi internet. Coba lagi.';
+  return raw;
 }
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { horizontalPadding, contentMaxWidth } = useResponsiveLayout();
-  const reportsCount = useCivicStore((state) => state.reports.length);
-  const pendingCount = usePendingSyncCount();
+  const { contentMaxWidth, horizontalPadding } = useResponsiveLayout();
+  const reports = useCivicStore((state) => state.reports);
   const [account, setAccount] = useState<SupabaseAccount | null>(null);
   const [mode, setMode] = useState<AuthMode>('sign_in');
   const [displayName, setDisplayName] = useState('');
@@ -52,12 +57,11 @@ export default function ProfileScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushMessage, setPushMessage] = useState('');
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [serverStats, setServerStats] = useState<UserProfileStats | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   const setSharedPhotoUri = useCivicStore((state) => state.setProfilePhotoUri);
 
   useEffect(() => {
@@ -87,6 +91,9 @@ export default function ProfileScreen() {
           setSharedPhotoUri(null);
         }
       });
+    void fetchUserProfileStats().then((stats) => {
+      if (mounted) setServerStats(stats);
+    });
     return () => { mounted = false; };
   }, [account, setSharedPhotoUri]);
 
@@ -122,10 +129,12 @@ export default function ProfileScreen() {
       if (mode === 'sign_in') {
         const signedInAccount = await signInWithEmail(normalizedEmail, password);
         setAccount(signedInAccount);
+        void registerPushNotifications().catch(() => undefined);
       } else {
         const result = await signUpWithEmail(normalizedEmail, password, displayName.trim());
         if (result.account) {
           setAccount(result.account);
+          void registerPushNotifications().catch(() => undefined);
         } else if (result.confirmationRequired) {
           setMessage('Akun dibuat. Periksa email untuk konfirmasi, lalu masuk ke aplikasi.');
           setMode('sign_in');
@@ -146,6 +155,7 @@ export default function ProfileScreen() {
       await signOutFromSupabase();
       setAccount(null);
       setPhotoUri(null);
+      setServerStats(null);
       setSharedPhotoUri(null);
       setMessage('Kamu sudah keluar dari akun.');
     } catch (reason) {
@@ -155,21 +165,19 @@ export default function ProfileScreen() {
     }
   };
 
-  const enablePush = async () => {
-    setPushBusy(true);
-    setPushMessage('');
-    try {
-      await registerPushNotifications();
-      setPushMessage('Notifikasi aktif di perangkat ini.');
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (reason) {
-      setPushMessage(reason instanceof Error ? reason.message : 'Notifikasi gagal diaktifkan.');
-    } finally {
-      setPushBusy(false);
-    }
-  };
+  const accountName = account?.displayName || account?.email?.split('@')[0] || 'Pengguna';
 
-  const accountName = account?.displayName || account?.email?.split('@')[0] || 'Pengguna CivicPulse';
+  const localMyReportsCount = useMemo(() => {
+    if (!account) return 0;
+    return reports.filter(
+      (report) =>
+        report.userId === account.id ||
+        (!report.isAnonymous && report.reporterLabel === accountName),
+    ).length;
+  }, [account, accountName, reports]);
+
+  const myReportsCount = serverStats?.reportsCount ?? localMyReportsCount;
+  const likesReceived = serverStats?.likesReceived ?? 0;
 
   return (
     <KeyboardAvoidingView
@@ -180,7 +188,7 @@ export default function ProfileScreen() {
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: 24,
+            paddingTop: 20,
             paddingBottom: Math.max(insets.bottom, 16) + 24,
             paddingHorizontal: Math.max(insets.left, insets.right, horizontalPadding),
           },
@@ -189,20 +197,19 @@ export default function ProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.inner, { maxWidth: contentMaxWidth }]}>
-          <Text style={styles.eyebrow}>AKUN CIVICPULSE</Text>
           <Text style={styles.title}>Profil</Text>
+
           <View style={styles.profileCard}>
             {loading ? (
               <View style={styles.loadingSkeleton}>
                 <View style={styles.profileHeader}>
-                  <SkeletonBox width={58} height={58} borderRadius={29} />
+                  <SkeletonBox width={64} height={64} borderRadius={32} />
                   <View style={styles.skeletonHeading}>
                     <SkeletonBox width="62%" height={18} borderRadius={8} />
-                    <SkeletonBox width="44%" height={12} borderRadius={6} />
+                    <SkeletonBox width="48%" height={12} borderRadius={6} />
                   </View>
                 </View>
-                <SkeletonBox width="100%" height={42} borderRadius={11} />
-                <SkeletonBox width="100%" height={42} borderRadius={11} />
+                <SkeletonBox width="100%" height={44} borderRadius={12} />
               </View>
             ) : account ? (
               <Animated.View
@@ -212,45 +219,44 @@ export default function ProfileScreen() {
                 <View style={styles.profileHeader}>
                   <AnimatedPressable
                     accessibilityRole="button"
-                    accessibilityLabel="Pilih foto profil"
+                    accessibilityLabel="Ubah foto profil"
                     disabled={photoBusy}
-                    onPress={() => void chooseProfilePhoto()}
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      void chooseProfilePhoto();
+                    }}
                     style={styles.avatar}
                   >
-                    {photoUri ? <Image source={{ uri: photoUri }} style={styles.avatarImage} /> : <Text style={styles.avatarText}>{initials(accountName)}</Text>}
-                    <View style={styles.cameraBadge}><Text style={styles.cameraBadgeText}>+</Text></View>
+                    {photoUri ? (
+                      <Image source={{ uri: photoUri }} style={styles.avatarImage} />
+                    ) : (
+                      <Text style={styles.avatarText}>{initials(accountName)}</Text>
+                    )}
+                    <View style={styles.cameraBadge}>
+                      <Text style={styles.cameraBadgeText}>+</Text>
+                    </View>
                   </AnimatedPressable>
                   <View style={styles.profileHeading}>
                     <Text style={styles.name} numberOfLines={1}>{accountName}</Text>
-                    <Text style={styles.profileHint}>Akun CivicPulse aktif</Text>
+                    <Text style={styles.emailText} numberOfLines={1}>{account.email}</Text>
+                    <Text style={styles.joinedText}>
+                      Bergabung {account.createdAt ? new Date(account.createdAt).toLocaleDateString('id-ID', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      }) : '—'}
+                    </Text>
                   </View>
-                  <View style={[styles.statusPill, styles.statusActive]}>
-                    <Text style={[styles.statusText, styles.statusActiveText]}>MASUK</Text>
-                  </View>
                 </View>
-                <AnimatedPressable accessibilityRole="button" disabled={photoBusy} onPress={() => void chooseProfilePhoto()} style={styles.photoButton}>
-                  <Text style={styles.photoButtonText}>{photoBusy ? 'Menyimpan foto…' : photoUri ? 'Ubah foto profil' : 'Tambah foto profil'}</Text>
-                </AnimatedPressable>
-                <AnimatedPressable accessibilityRole="button" disabled={pushBusy} onPress={() => void enablePush()} style={styles.photoButton}>
-                  <Text style={styles.photoButtonText}>{pushBusy ? 'Menyiapkan…' : 'Aktifkan notifikasi'}</Text>
-                </AnimatedPressable>
-                {pushMessage ? <Text style={styles.pushMessage}>{pushMessage}</Text> : null}
-                <View style={styles.divider} />
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Email</Text>
-                  <Text style={styles.detailValue} numberOfLines={1}>{account.email}</Text>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>User ID</Text>
-                  <Text style={styles.detailValue} numberOfLines={1}>{account.id}</Text>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Akun dibuat</Text>
-                  <Text style={styles.detailValue}>
-                    {account.createdAt ? new Date(account.createdAt).toLocaleDateString('id-ID') : '—'}
-                  </Text>
-                </View>
-                <AnimatedPressable accessibilityRole="button" disabled={busy} onPress={() => void signOut()} style={styles.secondaryButton}>
+
+                {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+
+                <AnimatedPressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => void signOut()}
+                  style={[styles.secondaryButton, busy && styles.disabled]}
+                >
                   <Text style={styles.secondaryButtonText}>{busy ? 'Memproses…' : 'Keluar'}</Text>
                 </AnimatedPressable>
               </Animated.View>
@@ -260,10 +266,20 @@ export default function ProfileScreen() {
                 entering={FadeIn.duration(220).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
               >
                 <View style={styles.modeSwitch}>
-                  <AnimatedPressable accessibilityRole="button" accessibilityState={{ selected: mode === 'sign_in' }} onPress={() => { setMode('sign_in'); setError(''); setMessage(''); }} style={[styles.modeButton, mode === 'sign_in' && styles.modeButtonActive]}>
+                  <AnimatedPressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: mode === 'sign_in' }}
+                    onPress={() => { setMode('sign_in'); setError(''); setMessage(''); }}
+                    style={[styles.modeButton, mode === 'sign_in' && styles.modeButtonActive]}
+                  >
                     <Text style={[styles.modeText, mode === 'sign_in' && styles.modeTextActive]}>Masuk</Text>
                   </AnimatedPressable>
-                  <AnimatedPressable accessibilityRole="button" accessibilityState={{ selected: mode === 'sign_up' }} onPress={() => { setMode('sign_up'); setError(''); setMessage(''); }} style={[styles.modeButton, mode === 'sign_up' && styles.modeButtonActive]}>
+                  <AnimatedPressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: mode === 'sign_up' }}
+                    onPress={() => { setMode('sign_up'); setError(''); setMessage(''); }}
+                    style={[styles.modeButton, mode === 'sign_up' && styles.modeButtonActive]}
+                  >
                     <Text style={[styles.modeText, mode === 'sign_up' && styles.modeTextActive]}>Daftar</Text>
                   </AnimatedPressable>
                 </View>
@@ -280,16 +296,51 @@ export default function ProfileScreen() {
                   {mode === 'sign_up' ? (
                     <>
                       <Text style={styles.label}>Nama tampilan</Text>
-                      <TextInput value={displayName} onChangeText={setDisplayName} placeholder="Nama kamu" placeholderTextColor="#94A3B8" style={styles.input} autoCapitalize="words" returnKeyType="next" />
+                      <TextInput
+                        value={displayName}
+                        onChangeText={setDisplayName}
+                        placeholder="Nama kamu"
+                        placeholderTextColor="#94A3B8"
+                        style={styles.input}
+                        autoCapitalize="words"
+                        returnKeyType="next"
+                      />
                     </>
                   ) : null}
                   <Text style={styles.label}>Email</Text>
-                  <TextInput value={email} onChangeText={setEmail} placeholder="nama@email.com" placeholderTextColor="#94A3B8" style={styles.input} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" returnKeyType="next" />
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="nama@email.com"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.input}
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    keyboardType="email-address"
+                    textContentType="emailAddress"
+                    returnKeyType="next"
+                  />
                   <Text style={[styles.label, styles.passwordLabel]}>Password</Text>
-                  <TextInput value={password} onChangeText={setPassword} placeholder="Masukkan password" placeholderTextColor="#94A3B8" style={styles.input} secureTextEntry autoCapitalize="none" textContentType={mode === 'sign_in' ? 'password' : 'newPassword'} returnKeyType="done" onSubmitEditing={() => void submitAuth()} />
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Masukkan password"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.input}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    textContentType={mode === 'sign_in' ? 'password' : 'newPassword'}
+                    returnKeyType="done"
+                    onSubmitEditing={() => void submitAuth()}
+                  />
                   {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
                   {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
-                  <AnimatedPressable accessibilityRole="button" disabled={busy} onPress={() => void submitAuth()} style={[styles.primaryButton, busy && styles.disabled]}>
+                  <AnimatedPressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => void submitAuth()}
+                    style={[styles.primaryButton, busy && styles.disabled]}
+                  >
                     <Text style={styles.primaryButtonText}>{busy ? 'Memproses…' : mode === 'sign_in' ? 'Masuk' : 'Buat akun'}</Text>
                   </AnimatedPressable>
                 </Animated.View>
@@ -297,11 +348,28 @@ export default function ProfileScreen() {
             )}
           </View>
 
-          <Text style={styles.sectionHeading}>Aktivitas</Text>
-          <View style={styles.statsRow}>
-            <View style={styles.statCard}><Text style={styles.statValue}>{reportsCount}</Text><Text style={styles.statLabel}>Laporan terlihat</Text></View>
-            <View style={styles.statCard}><Text style={styles.statValue}>{pendingCount}</Text><Text style={styles.statLabel}>Menunggu sinkron</Text></View>
-          </View>
+          {account ? (
+            <View style={styles.statsSection}>
+              <Text style={styles.sectionHeading}>Statistik Saya</Text>
+              <View style={styles.statsRow}>
+                <View style={[styles.statCard, styles.statCardTeal]}>
+                  <View style={[styles.statIconBadge, styles.statIconTeal]}>
+                    <Text style={styles.statIconGlyph}>📍</Text>
+                  </View>
+                  <Text style={[styles.statValue, styles.statValueTeal]}>{myReportsCount}</Text>
+                  <Text style={styles.statLabel}>Laporan Dibuat</Text>
+                </View>
+
+                <View style={[styles.statCard, styles.statCardRose]}>
+                  <View style={[styles.statIconBadge, styles.statIconRose]}>
+                    <Text style={styles.statIconGlyph}>👍</Text>
+                  </View>
+                  <Text style={[styles.statValue, styles.statValueRose]}>{likesReceived}</Text>
+                  <Text style={styles.statLabel}>Like Diterima</Text>
+                </View>
+              </View>
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -312,51 +380,123 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F1F5F9' },
   content: { flexGrow: 1 },
   inner: { width: '100%', alignSelf: 'center' },
-  eyebrow: { color: '#0F766E', fontSize: 11, fontWeight: '800', letterSpacing: 1.3 },
-  title: { color: '#0F172A', fontSize: 29, lineHeight: 35, fontWeight: '800', marginTop: 5 },
-  profileCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#E2E8F0' },
+  title: { color: '#0F172A', fontSize: 28, lineHeight: 34, fontWeight: '800', marginBottom: 14 },
+  profileCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
+  },
   loadingSkeleton: { gap: 14 },
   skeletonHeading: { flex: 1, gap: 8 },
-  profileHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#CCFBF1', alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
-  avatarImage: { width: 58, height: 58, borderRadius: 29 },
-  cameraBadge: { position: 'absolute', right: -2, bottom: -1, width: 20, height: 20, borderRadius: 10, backgroundColor: '#0F766E', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  cameraBadgeText: { color: '#FFFFFF', fontSize: 14, lineHeight: 16, fontWeight: '800' },
-  avatarText: { color: '#0F766E', fontSize: 19, fontWeight: '800' },
-  profileHeading: { flex: 1, minWidth: 0 },
-  name: { color: '#0F172A', fontSize: 17, fontWeight: '800' },
-  profileHint: { color: '#64748B', fontSize: 12, marginTop: 3 },
-  statusPill: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
-  statusActive: { backgroundColor: '#CCFBF1' },
-  statusText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
-  statusActiveText: { color: '#0F766E' },
-  divider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 16 },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 7 },
-  detailLabel: { color: '#64748B', fontSize: 13 },
-  detailValue: { color: '#0F172A', fontSize: 13, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
-  secondaryButton: { marginTop: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#FFF1F2' },
-  secondaryButtonText: { color: '#BE123C', fontSize: 13, fontWeight: '700' },
-  photoButton: { alignSelf: 'flex-start', paddingVertical: 9, paddingHorizontal: 12, marginTop: 10, borderRadius: 10, backgroundColor: '#F0FDFA' },
-  photoButtonText: { color: '#0F766E', fontSize: 12, fontWeight: '700' },
-  pushMessage: { color: '#64748B', fontSize: 12, lineHeight: 17, marginTop: 7 },
-  modeSwitch: { flexDirection: 'row', backgroundColor: '#F1F5F9', padding: 4, borderRadius: 12, marginBottom: 18 },
-  modeButton: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  profileHeader: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#CCFBF1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'visible',
+  },
+  avatarImage: { width: 64, height: 64, borderRadius: 32 },
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -1,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#0F766E',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraBadgeText: { color: '#FFFFFF', fontSize: 13, lineHeight: 15, fontWeight: '800' },
+  avatarText: { color: '#0F766E', fontSize: 21, fontWeight: '800' },
+  profileHeading: { flex: 1, minWidth: 0, gap: 2 },
+  name: { color: '#0F172A', fontSize: 19, fontWeight: '800' },
+  emailText: { color: '#64748B', fontSize: 13, fontWeight: '500' },
+  joinedText: { color: '#94A3B8', fontSize: 12, marginTop: 1 },
+  secondaryButton: {
+    marginTop: 16,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FFE4E6',
+  },
+  secondaryButtonText: { color: '#BE123C', fontSize: 14, fontWeight: '700' },
+  modeSwitch: { flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 11, padding: 4, marginBottom: 16 },
+  modeButton: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   modeButtonActive: { backgroundColor: '#FFFFFF' },
   modeText: { color: '#64748B', fontSize: 13, fontWeight: '700' },
   modeTextActive: { color: '#0F766E' },
-  formTitle: { color: '#0F172A', fontSize: 16, fontWeight: '700' },
-  formHint: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 16 },
-  label: { color: '#475569', fontSize: 12, fontWeight: '700', marginBottom: 6 },
-  passwordLabel: { marginTop: 13 },
-  input: { height: 46, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 11, paddingHorizontal: 12, color: '#0F172A', backgroundColor: '#F8FAFC' },
-  error: { color: '#DC2626', fontSize: 12, fontWeight: '600', marginTop: 9 },
-  success: { color: '#047857', fontSize: 12, fontWeight: '600', lineHeight: 18, marginTop: 9 },
-  primaryButton: { height: 46, borderRadius: 12, backgroundColor: '#0F766E', alignItems: 'center', justifyContent: 'center', marginTop: 17 },
-  primaryButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  disabled: { opacity: 0.55 },
-  sectionHeading: { color: '#0F172A', fontSize: 16, fontWeight: '800', marginTop: 22, marginBottom: 10 },
+  formTitle: { color: '#0F172A', fontSize: 18, fontWeight: '800' },
+  formHint: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 4, marginBottom: 16 },
+  label: { color: '#334155', fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  passwordLabel: { marginTop: 12 },
+  input: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 11,
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 13,
+    color: '#0F172A',
+    fontSize: 14,
+  },
+  error: { color: '#B91C1C', fontSize: 12, lineHeight: 17, marginTop: 10 },
+  success: { color: '#0F766E', fontSize: 12, lineHeight: 17, marginTop: 10 },
+  primaryButton: {
+    marginTop: 16,
+    minHeight: 46,
+    borderRadius: 11,
+    backgroundColor: '#0F766E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  disabled: { opacity: 0.6 },
+  statsSection: { marginTop: 22 },
+  sectionHeading: { color: '#0F172A', fontSize: 16, fontWeight: '800', marginBottom: 12 },
   statsRow: { flexDirection: 'row', gap: 12 },
-  statCard: { flex: 1, minHeight: 88, padding: 15, borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#FFFFFF', justifyContent: 'center' },
-  statValue: { color: '#0F766E', fontSize: 24, fontWeight: '800' },
-  statLabel: { color: '#64748B', fontSize: 12, marginTop: 3 },
+  statCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  statCardTeal: { borderColor: '#CCFBF1', backgroundColor: '#F0FDFA' },
+  statCardRose: { borderColor: '#FFE4E6', backgroundColor: '#FFF1F2' },
+  statIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  statIconTeal: { backgroundColor: '#CCFBF1' },
+  statIconRose: { backgroundColor: '#FFE4E6' },
+  statIconGlyph: { fontSize: 17 },
+  statValue: { fontSize: 28, lineHeight: 32, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statValueTeal: { color: '#0F766E' },
+  statValueRose: { color: '#BE123C' },
+  statLabel: { color: '#475569', fontSize: 12, fontWeight: '700', marginTop: 4 },
 });

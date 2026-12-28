@@ -21,6 +21,9 @@ declare const require: {
   };
   (id: 'node:assert/strict'): { strict: AssertApi };
   (id: './openFreeMapHelpers.ts'): HelpersApi;
+  (id: '../../utils/categoryGrouping.ts'): {
+    getCategoryIconKey: (rawCategory: string) => string;
+  };
 };
 
 const { describe, it } = require('node:test');
@@ -30,6 +33,7 @@ const {
   createCirclePolygon,
   latitudeDeltaToZoom,
 } = require('./openFreeMapHelpers.ts');
+const { getCategoryIconKey } = require('../../utils/categoryGrouping.ts');
 
 describe('latitudeDeltaToZoom', () => {
   it('converts normal deltas and clamps invalid or extreme values', () => {
@@ -72,5 +76,15 @@ describe('buildBridgeScript', () => {
     assert.ok(script.includes('\\u2028'));
     assert.ok(script.includes('\\u2029'));
     assert.ok(script.endsWith(';true;'));
+  });
+});
+
+describe('getCategoryIconKey', () => {
+  it('maps canonical labels, aliases, and unknown categories to icon keys', () => {
+    assert.equal(getCategoryIconKey('Kebakaran & Darurat Kota'), 'fire');
+    assert.equal(getCategoryIconKey('Genangan & Banjir'), 'flood');
+    assert.equal(getCategoryIconKey('Banjir Lokal'), 'flood');
+    assert.equal(getCategoryIconKey('Pohon Tumbang & Rawan'), 'tree');
+    assert.equal(getCategoryIconKey('Kategori Tidak Dikenal'), 'bridge');
   });
 });

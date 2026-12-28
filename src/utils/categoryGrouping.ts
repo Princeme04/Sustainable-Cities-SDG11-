@@ -115,6 +115,43 @@ function findMatchingDefinition(raw: string): CategoryDefinition | undefined {
   );
 }
 
+export type CategoryIconKey =
+  | 'fire'
+  | 'flood'
+  | 'road'
+  | 'walk'
+  | 'drain'
+  | 'tree'
+  | 'landslide'
+  | 'lamp'
+  | 'traffic'
+  | 'cable'
+  | 'trash'
+  | 'bridge';
+
+const CATEGORY_ICON_MAP: Record<string, CategoryIconKey> = {
+  'kebakaran-darurat': 'fire',
+  'genangan-banjir': 'flood',
+  'jalan-rusak': 'road',
+  'trotoar-aksesibilitas': 'walk',
+  'drainase-saluran': 'drain',
+  'pohon-tumbang': 'tree',
+  'longsor-lereng': 'landslide',
+  'lampu-penerangan': 'lamp',
+  'rambu-lalu-lintas': 'traffic',
+  'kabel-utilitas': 'cable',
+  'sampah-limbah': 'trash',
+  'jembatan-fasum': 'bridge',
+};
+
+/**
+ * Resolves a report category (canonical label or alias) to its map marker icon key.
+ */
+export function getCategoryIconKey(rawCategory: string): CategoryIconKey {
+  const matched = findMatchingDefinition(rawCategory);
+  return matched ? (CATEGORY_ICON_MAP[matched.key] ?? 'bridge') : 'bridge';
+}
+
 /**
  * Resolves any report category string (including legacy cached values)
  * into its standardized canonical label.

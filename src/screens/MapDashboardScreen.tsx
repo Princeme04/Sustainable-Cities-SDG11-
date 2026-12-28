@@ -276,8 +276,15 @@ export default function MapDashboardScreen() {
   const proximityNotifiedIds = useRef(new Set<string>());
   const proximityCheckBusy = useRef(false);
   const selfCreatedReportIds = useRef(new Set<string>());
+  const autoLocationRequestedRef = useRef(false);
 
   const categoryGroups = useMemo(() => groupRelatedCategories(reports), [reports]);
+
+  useEffect(() => {
+    if (autoLocationRequestedRef.current) return;
+    autoLocationRequestedRef.current = true;
+    void requestLocationForMap(() => { void startTracking(); });
+  }, [startTracking]);
 
   useEffect(() => {
     if (hasUserLocation) void startTracking();
@@ -638,27 +645,6 @@ export default function MapDashboardScreen() {
         )}
       </View>
 
-      {permissionStatus === 'undetermined' && userLocation === null && (
-        <Animated.View
-          entering={FadeIn.duration(240).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
-          exiting={FadeOut.duration(180).easing(Easing.in(Easing.cubic)).reduceMotion(ReduceMotion.System)}
-          style={styles.locationPrompt}
-        >
-          <Text style={styles.promptTitle}>Gunakan lokasi Anda?</Text>
-          <Text style={styles.promptBody}>
-            Lokasi membantu memusatkan peta dan menghitung laporan terdekat.
-          </Text>
-          <AnimatedPressable
-            accessibilityRole="button"
-            onPress={() => void requestLocationForMap(() => { void startTracking(); })}
-            style={styles.locationButton}
-          >
-            <Text style={styles.locationButtonText}>Aktifkan lokasi</Text>
-          </AnimatedPressable>
-          <Text style={styles.fallbackText}>Peta tetap tersedia tanpa lokasi.</Text>
-        </Animated.View>
-      )}
-
       {isPermissionDenied && (
         <PermissionDeniedBanner status={permissionStatus as 'denied' | 'restricted'} />
       )}
@@ -668,7 +654,7 @@ export default function MapDashboardScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={
         Platform.OS === 'ios'
           ? Math.max(insets.top, 8) + (isLandscape ? 40 : 42)
@@ -779,9 +765,7 @@ export default function MapDashboardScreen() {
               onConfirm={handleConfirmPickedCoordinates}
             />
           ) : (
-            <Animated.View
-              entering={FadeInDown.duration(240).easing(ENTER_CUBIC).reduceMotion(ReduceMotion.System)}
-              exiting={FadeOutDown.duration(160).easing(EXIT_CUBIC).reduceMotion(ReduceMotion.System)}
+            <View
               pointerEvents="box-none"
               style={[
                 styles.bottomOverlay,
@@ -816,7 +800,7 @@ export default function MapDashboardScreen() {
                   onFocusReport={() => focusReportOnMap(nearestResult.report)}
                 />
               )}
-            </Animated.View>
+            </View>
           )}
         </View>
       </View>
@@ -957,18 +941,22 @@ const styles = StyleSheet.create({
   bottomOverlay: {
     position: 'absolute',
     gap: 10,
+    zIndex: 15,
+    elevation: 10,
   },
   createFab: {
     alignSelf: 'flex-end',
+    minHeight: 48,
     backgroundColor: '#0F766E',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 12,
     borderRadius: 24,
+    justifyContent: 'center',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.22,
     shadowRadius: 6,
-    elevation: 6,
+    elevation: 8,
   },
   createFabText: {
     color: '#FFFFFF',
@@ -1093,15 +1081,6 @@ const styles = StyleSheet.create({
     left: 0,
     zIndex: 20,
   },
-  locationPrompt: {
-    backgroundColor: '#F8FAFC',
-    marginHorizontal: 14,
-    marginBottom: 10,
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
   searchPanel: {
     paddingHorizontal: 14,
     paddingTop: 10,
@@ -1211,34 +1190,5 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#0F766E',
-  },
-  promptTitle: {
-    color: '#0F172A',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  promptBody: {
-    color: '#64748B',
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 4,
-  },
-  locationButton: {
-    backgroundColor: '#0F766E',
-    height: 40,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 10,
-  },
-  locationButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  fallbackText: {
-    color: '#64748B',
-    fontSize: 11,
-    marginTop: 6,
-    textAlign: 'center',
   },
 });
