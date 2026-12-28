@@ -17,6 +17,7 @@ export const isSupabaseConfigured = hasSupabaseConfig(supabaseUrl, supabasePubli
 export interface UserProfileStats {
   reportsCount: number;
   likesReceived: number;
+  reportTimestamps: number[];
 }
 
 interface ReportRow {
@@ -189,16 +190,26 @@ export async function fetchUserProfileStats(): Promise<UserProfileStats | null> 
       body: '{}',
     });
     if (!response.ok) return null;
-    const rows = (await response.json()) as { reports_count?: unknown; likes_received?: unknown }[];
+    const rows = (await response.json()) as {
+      reports_count?: unknown;
+      likes_received?: unknown;
+      report_timestamps?: unknown;
+    }[];
     const row = rows[0];
-    if (!row) return { reportsCount: 0, likesReceived: 0 };
+    if (!row) return { reportsCount: 0, likesReceived: 0, reportTimestamps: [] };
     const toFinite = (value: unknown) => {
       const parsed = Number(value ?? 0);
       return Number.isFinite(parsed) ? parsed : 0;
     };
+    const reportTimestamps = Array.isArray(row.report_timestamps)
+      ? row.report_timestamps
+          .map((item) => new Date(String(item)).getTime())
+          .filter((ms) => Number.isFinite(ms))
+      : [];
     return {
       reportsCount: toFinite(row.reports_count),
       likesReceived: toFinite(row.likes_received),
+      reportTimestamps,
     };
   } catch {
     return null;

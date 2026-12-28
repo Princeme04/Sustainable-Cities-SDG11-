@@ -30,15 +30,18 @@ export interface SupabaseAccount {
   email: string;
   createdAt: string | null;
   displayName: string | null;
+  phoneNumber: string | null;
 }
 
 function toAccount(user: SupabaseAuthUser): SupabaseAccount {
   const displayName = user.user_metadata?.display_name;
+  const phoneNumber = user.user_metadata?.phone_number;
   return {
     id: user.id,
     email: user.email ?? '',
     createdAt: user.created_at ?? null,
-    displayName: typeof displayName === 'string' ? displayName : null,
+    displayName: typeof displayName === 'string' && displayName.trim() ? displayName.trim() : null,
+    phoneNumber: typeof phoneNumber === 'string' && phoneNumber.trim() ? phoneNumber.trim() : null,
   };
 }
 
@@ -49,10 +52,16 @@ function assertConfigured(): string {
   return authBaseUrl;
 }
 
-async function request<T>(path: string, body?: Record<string, unknown>, accessToken?: string): Promise<T> {
+async function request<T>(
+  path: string,
+  body?: Record<string, unknown>,
+  accessToken?: string,
+  method?: 'GET' | 'POST' | 'PUT',
+): Promise<T> {
   const baseUrl = assertConfigured();
+  const resolvedMethod = method ?? (body ? 'POST' : 'GET');
   const response = await fetch(`${baseUrl}${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: resolvedMethod,
     headers: {
       apikey: publishableKey,
       Authorization: `Bearer ${accessToken ?? publishableKey}`,
@@ -126,17 +135,43 @@ export async function signInWithEmail(email: string, password: string): Promise<
 export async function signUpWithEmail(
   email: string,
   password: string,
-  displayName: string,
+  displayName?: string,
 ): Promise<{ account: SupabaseAccount | null; confirmationRequired: boolean }> {
+  const trimmedName = displayName?.trim();
   const result = await request<SupabaseSession & { user?: SupabaseAuthUser }>('/signup', {
     email,
     password,
-    data: { display_name: displayName },
+    ...(trimmedName ? { data: { display_name: trimmedName } } : {}),
   });
   if (!result.access_token || !result.refresh_token) {
     return { account: null, confirmationRequired: true };
   }
   return { account: await saveSession(result), confirmationRequired: false };
+}
+
+export async function updateSupabaseProfile(updates: {
+  displayName: string;
+  phoneNumber: string;
+}): Promise<SupabaseAccount> {
+  const session = await readStoredSession();
+  if (!session) throw new Error('Sesi akun berakhir. Silakan masuk kembali.');
+  const accessToken = await getValidSupabaseAccessToken();
+  if (!accessToken) throw new Error('Sesi akun berakhir. Silakan masuk kembali.');
+
+  const updatedUser = await request<SupabaseAuthUser>(
+    '/user',
+    {
+      data: {
+        display_name: updates.displayName.trim(),
+        phone_number: updates.phoneNumber.trim(),
+      },
+    },
+    accessToken,
+    'PUT',
+  );
+  const nextSession = { ...session, access_token: accessToken, user: updatedUser };
+  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(nextSession));
+  return toAccount(updatedUser);
 }
 
 export async function signOutFromSupabase(): Promise<void> {

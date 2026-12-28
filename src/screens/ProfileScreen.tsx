@@ -21,14 +21,23 @@ import { getStoredProfilePhotoUri, saveProfilePhoto } from '../services/profileP
 import { registerPushNotifications } from '../services/pushNotifications';
 import { fetchUserProfileStats, type UserProfileStats } from '../services/supabaseReports';
 import {
+  calculateDailyReportStreak,
+  computeCivicRank,
+  isProfileIdentityComplete,
+  maskEmail,
+} from '../utils/profileStats';
+import {
   getSupabaseAccount,
   signInWithEmail,
-  signOutFromSupabase,
   signUpWithEmail,
-  type SupabaseAccount,
+  updateSupabaseProfile,
 } from '../services/supabaseAuth';
 
 type AuthMode = 'sign_in' | 'sign_up';
+
+interface ProfileScreenProps {
+  onBack: () => void;
+}
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -46,53 +55,106 @@ function readableAuthError(raw: string): string {
   return raw;
 }
 
-export default function ProfileScreen() {
+/**
+ * Pure React Native circular rank ring inspired by GitHub Stats.
+ */
+function RankRing({ grade, progress }: { grade: string; progress: number }) {
+  const clamped = Math.max(0.05, Math.min(1, progress));
+  const firstHalfDeg = Math.min(clamped, 0.5) * 360 - 180;
+  const secondHalfDeg = Math.max(clamped - 0.5, 0) * 360 - 180;
+
+  return (
+    <View style={styles.ringOuter} accessibilityLabel={`Peringkat ${grade}`}>
+      <View style={styles.ringHalfClipRight}>
+        <View
+          style={[
+            styles.ringArcRight,
+            { transform: [{ rotate: `${firstHalfDeg}deg` }] },
+          ]}
+        />
+      </View>
+      <View style={styles.ringHalfClipLeft}>
+        {clamped > 0.5 ? (
+          <View
+            style={[
+              styles.ringArcLeft,
+              { transform: [{ rotate: `${secondHalfDeg}deg` }] },
+            ]}
+          />
+        ) : null}
+      </View>
+      <View style={styles.ringInner}>
+        <Text style={styles.ringGrade}>{grade}</Text>
+      </View>
+    </View>
+  );
+}
+
+export default function ProfileScreen({ onBack }: ProfileScreenProps) {
   const insets = useSafeAreaInsets();
   const { contentMaxWidth, horizontalPadding } = useResponsiveLayout();
   const reports = useCivicStore((state) => state.reports);
-  const [account, setAccount] = useState<SupabaseAccount | null>(null);
+  const account = useCivicStore((state) => state.supabaseAccount);
+  const setAccount = useCivicStore((state) => state.setSupabaseAccount);
+  const setSharedPhotoUri = useCivicStore((state) => state.setProfilePhotoUri);
+
   const [mode, setMode] = useState<AuthMode>('sign_in');
-  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [nameInput, setNameInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [editingIdentity, setEditingIdentity] = useState(false);
+  const [savingIdentity, setSavingIdentity] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [serverStats, setServerStats] = useState<UserProfileStats | null>(null);
+  const [photoRecord, setPhotoRecord] = useState<{ accountId: string; uri: string | null } | null>(null);
+  const [statsRecord, setStatsRecord] = useState<{ accountId: string; data: UserProfileStats | null } | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const setSharedPhotoUri = useCivicStore((state) => state.setProfilePhotoUri);
+
+  const photoUri = account && photoRecord?.accountId === account.id ? photoRecord.uri : null;
+  const serverStats = account && statsRecord?.accountId === account.id ? statsRecord.data : null;
 
   useEffect(() => {
     let mounted = true;
     void getSupabaseAccount()
-      .then((savedAccount) => { if (mounted) setAccount(savedAccount); })
+      .then((savedAccount) => {
+        if (mounted) {
+          setAccount(savedAccount);
+          setNameInput(savedAccount?.displayName ?? '');
+          setPhoneInput(savedAccount?.phoneNumber ?? '');
+        }
+      })
       .catch((reason: unknown) => {
         if (mounted) setError(reason instanceof Error ? readableAuthError(reason.message) : 'Gagal memuat sesi akun.');
       })
-      .finally(() => { if (mounted) setLoading(false); });
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
     return () => { mounted = false; };
-  }, []);
+  }, [setAccount]);
 
   useEffect(() => {
     if (!account) return undefined;
+    const currentAccountId = account.id;
     let mounted = true;
-    void getStoredProfilePhotoUri(account.id)
+    void getStoredProfilePhotoUri(currentAccountId)
       .then((uri) => {
         if (mounted) {
-          setPhotoUri(uri);
+          setPhotoRecord({ accountId: currentAccountId, uri });
           setSharedPhotoUri(uri);
         }
       })
       .catch(() => {
         if (mounted) {
-          setPhotoUri(null);
+          setPhotoRecord({ accountId: currentAccountId, uri: null });
           setSharedPhotoUri(null);
         }
       });
     void fetchUserProfileStats().then((stats) => {
-      if (mounted) setServerStats(stats);
+      if (mounted) setStatsRecord({ accountId: currentAccountId, data: stats });
     });
     return () => { mounted = false; };
   }, [account, setSharedPhotoUri]);
@@ -111,7 +173,7 @@ export default function ProfileScreen() {
       const selected = result.assets?.[0];
       if (result.canceled || !selected) return;
       const savedUri = await saveProfilePhoto(account.id, selected.uri);
-      setPhotoUri(savedUri);
+      setPhotoRecord({ accountId: account.id, uri: savedUri });
       setSharedPhotoUri(savedUri);
     } catch {
       setError('Foto profil gagal disimpan. Coba pilih foto lain.');
@@ -129,55 +191,90 @@ export default function ProfileScreen() {
       if (mode === 'sign_in') {
         const signedInAccount = await signInWithEmail(normalizedEmail, password);
         setAccount(signedInAccount);
+        setNameInput(signedInAccount.displayName ?? '');
+        setPhoneInput(signedInAccount.phoneNumber ?? '');
         void registerPushNotifications().catch(() => undefined);
       } else {
-        const result = await signUpWithEmail(normalizedEmail, password, displayName.trim());
+        const result = await signUpWithEmail(normalizedEmail, password);
         if (result.account) {
           setAccount(result.account);
+          setNameInput(result.account.displayName ?? '');
+          setPhoneInput(result.account.phoneNumber ?? '');
+          setEditingIdentity(true);
           void registerPushNotifications().catch(() => undefined);
         } else if (result.confirmationRequired) {
-          setMessage('Akun dibuat. Periksa email untuk konfirmasi, lalu masuk ke aplikasi.');
+          setMessage('Akun dibuat. Periksa email untuk konfirmasi, lalu masuk.');
           setMode('sign_in');
         }
       }
       setPassword('');
     } catch (reason) {
-      setError(readableAuthError(reason instanceof Error ? reason.message : 'Gagal masuk ke akun. Silakan coba lagi.'));
+      setError(readableAuthError(reason instanceof Error ? reason.message : 'Gagal memproses akun.'));
     } finally {
       setBusy(false);
     }
   };
 
-  const signOut = async () => {
-    setBusy(true);
+  const handleSaveIdentity = async () => {
+    const trimmedName = nameInput.trim();
+    const trimmedPhone = phoneInput.trim();
+    if (trimmedName.length < 2) {
+      setError('Masukkan nama lengkap minimal 2 karakter.');
+      return;
+    }
+    if (trimmedPhone.replace(/\D/g, '').length < 8) {
+      setError('Masukkan nomor telepon yang valid (minimal 8 digit).');
+      return;
+    }
+    setSavingIdentity(true);
     setError('');
+    setMessage('');
     try {
-      await signOutFromSupabase();
-      setAccount(null);
-      setPhotoUri(null);
-      setServerStats(null);
-      setSharedPhotoUri(null);
-      setMessage('Kamu sudah keluar dari akun.');
+      const updated = await updateSupabaseProfile({
+        displayName: trimmedName,
+        phoneNumber: trimmedPhone,
+      });
+      setAccount(updated);
+      setEditingIdentity(false);
+      setMessage('Identitas tersimpan.');
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (reason) {
-      setError(readableAuthError(reason instanceof Error ? reason.message : 'Gagal keluar dari akun.'));
+      setError(reason instanceof Error ? reason.message : 'Gagal menyimpan identitas.');
     } finally {
-      setBusy(false);
+      setSavingIdentity(false);
     }
   };
 
   const accountName = account?.displayName || account?.email?.split('@')[0] || 'Pengguna';
+  const identityComplete = isProfileIdentityComplete(account);
+  const showIdentityForm = !identityComplete || editingIdentity;
 
-  const localMyReportsCount = useMemo(() => {
-    if (!account) return 0;
+  const localMyReports = useMemo(() => {
+    if (!account) return [];
     return reports.filter(
       (report) =>
         report.userId === account.id ||
         (!report.isAnonymous && report.reporterLabel === accountName),
-    ).length;
+    );
   }, [account, accountName, reports]);
 
-  const myReportsCount = serverStats?.reportsCount ?? localMyReportsCount;
+  const myReportsCount = serverStats?.reportsCount ?? localMyReports.length;
   const likesReceived = serverStats?.likesReceived ?? 0;
+  const reportTimestamps = useMemo(
+    () =>
+      serverStats && serverStats.reportTimestamps.length > 0
+        ? serverStats.reportTimestamps
+        : localMyReports.map((item) => item.timestamp),
+    [localMyReports, serverStats],
+  );
+  const streakDays = useMemo(
+    () => calculateDailyReportStreak(reportTimestamps),
+    [reportTimestamps],
+  );
+  const rank = useMemo(
+    () => computeCivicRank({ reportsCount: myReportsCount, likesReceived, streakDays }),
+    [likesReceived, myReportsCount, streakDays],
+  );
 
   return (
     <KeyboardAvoidingView
@@ -188,7 +285,7 @@ export default function ProfileScreen() {
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: 20,
+            paddingTop: 14,
             paddingBottom: Math.max(insets.bottom, 16) + 24,
             paddingHorizontal: Math.max(insets.left, insets.right, horizontalPadding),
           },
@@ -197,7 +294,20 @@ export default function ProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.inner, { maxWidth: contentMaxWidth }]}>
-          <Text style={styles.title}>Profil</Text>
+          <View style={styles.topNavRow}>
+            <AnimatedPressable
+              accessibilityRole="button"
+              accessibilityLabel="Kembali ke peta"
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onBack();
+              }}
+              style={styles.backButton}
+            >
+              <Text style={styles.backButtonText}>← Kembali</Text>
+            </AnimatedPressable>
+            <Text style={styles.title}>Profil</Text>
+          </View>
 
           <View style={styles.profileCard}>
             {loading ? (
@@ -237,8 +347,9 @@ export default function ProfileScreen() {
                     </View>
                   </AnimatedPressable>
                   <View style={styles.profileHeading}>
-                    <Text style={styles.name} numberOfLines={1}>{accountName}</Text>
-                    <Text style={styles.emailText} numberOfLines={1}>{account.email}</Text>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {account.displayName || 'Lengkapi Identitas'}
+                    </Text>
                     <Text style={styles.joinedText}>
                       Bergabung {account.createdAt ? new Date(account.createdAt).toLocaleDateString('id-ID', {
                         day: '2-digit',
@@ -249,16 +360,114 @@ export default function ProfileScreen() {
                   </View>
                 </View>
 
-                {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+                <View style={styles.divider} />
 
-                <AnimatedPressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => void signOut()}
-                  style={[styles.secondaryButton, busy && styles.disabled]}
-                >
-                  <Text style={styles.secondaryButtonText}>{busy ? 'Memproses…' : 'Keluar'}</Text>
-                </AnimatedPressable>
+                <View style={styles.infoRow}>
+                  <View style={styles.infoTextCol}>
+                    <Text style={styles.infoLabel}>Email</Text>
+                    <Text style={styles.infoValue} numberOfLines={1}>
+                      {showEmail ? account.email : maskEmail(account.email)}
+                    </Text>
+                  </View>
+                  <AnimatedPressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showEmail ? 'Sembunyikan email' : 'Tampilkan email'}
+                    onPress={() => setShowEmail((visible) => !visible)}
+                    style={styles.eyeButton}
+                  >
+                    <Text style={styles.eyeGlyph}>{showEmail ? '🙈' : '👁'}</Text>
+                  </AnimatedPressable>
+                </View>
+
+                {showIdentityForm ? (
+                  <View style={styles.identityForm}>
+                    {!identityComplete ? (
+                      <Text style={styles.identityHint}>
+                        Lengkapi nama dan nomor telepon agar tombol + Lapor aktif.
+                      </Text>
+                    ) : null}
+                    <Text style={styles.label}>Nama lengkap</Text>
+                    <TextInput
+                      value={nameInput}
+                      onChangeText={setNameInput}
+                      placeholder="Nama kamu"
+                      placeholderTextColor="#94A3B8"
+                      style={styles.input}
+                      autoCapitalize="words"
+                      returnKeyType="next"
+                    />
+                    <Text style={[styles.label, styles.fieldGap]}>No. Telepon</Text>
+                    <TextInput
+                      value={phoneInput}
+                      onChangeText={setPhoneInput}
+                      placeholder="0812xxxxxxxx"
+                      placeholderTextColor="#94A3B8"
+                      style={styles.input}
+                      keyboardType="phone-pad"
+                      returnKeyType="done"
+                      onSubmitEditing={() => void handleSaveIdentity()}
+                    />
+                    {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+                    {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
+                    <View style={styles.formActionRow}>
+                      {identityComplete ? (
+                        <AnimatedPressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setNameInput(account.displayName ?? '');
+                            setPhoneInput(account.phoneNumber ?? '');
+                            setEditingIdentity(false);
+                            setError('');
+                          }}
+                          style={styles.cancelButton}
+                        >
+                          <Text style={styles.cancelButtonText}>Batal</Text>
+                        </AnimatedPressable>
+                      ) : null}
+                      <AnimatedPressable
+                        accessibilityRole="button"
+                        disabled={savingIdentity}
+                        onPress={() => void handleSaveIdentity()}
+                        style={[styles.primaryButton, styles.saveFlex, savingIdentity && styles.disabled]}
+                      >
+                        <Text style={styles.primaryButtonText}>
+                          {savingIdentity ? 'Menyimpan…' : 'Simpan Identitas'}
+                        </Text>
+                      </AnimatedPressable>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={styles.infoRow}>
+                      <View style={styles.infoTextCol}>
+                        <Text style={styles.infoLabel}>Nama</Text>
+                        <Text style={styles.infoValue} numberOfLines={1}>{account.displayName}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.infoRow}>
+                      <View style={styles.infoTextCol}>
+                        <Text style={styles.infoLabel}>No. Telepon</Text>
+                        <Text style={styles.infoValue} numberOfLines={1}>{account.phoneNumber}</Text>
+                      </View>
+                      <AnimatedPressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Ubah identitas"
+                        onPress={() => {
+                          setNameInput(account.displayName ?? '');
+                          setPhoneInput(account.phoneNumber ?? '');
+                          setError('');
+                          setMessage('');
+                          setEditingIdentity(true);
+                        }}
+                        style={styles.editLinkButton}
+                      >
+                        <Text style={styles.editLinkText}>Ubah</Text>
+                      </AnimatedPressable>
+                    </View>
+                    {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+                    {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
+                  </>
+                )}
               </Animated.View>
             ) : (
               <Animated.View
@@ -287,26 +496,12 @@ export default function ProfileScreen() {
                   key={mode}
                   entering={FadeIn.duration(180).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)}
                 >
-                  <Text style={styles.formTitle}>{mode === 'sign_in' ? 'Masuk ke akun' : 'Buat akun baru'}</Text>
+                  <Text style={styles.formTitle}>{mode === 'sign_in' ? 'Masuk ke akun' : 'Daftar akun baru'}</Text>
                   <Text style={styles.formHint}>
                     {mode === 'sign_in'
-                      ? 'Masuk dengan email dan password akun CivicPulse kamu.'
-                      : 'Daftar dengan email aktif untuk mulai menggunakan semua fitur.'}
+                      ? 'Gunakan email dan password untuk melanjutkan.'
+                      : 'Daftar dengan email dan password, lalu lengkapi nama dan nomor telepon di profil.'}
                   </Text>
-                  {mode === 'sign_up' ? (
-                    <>
-                      <Text style={styles.label}>Nama tampilan</Text>
-                      <TextInput
-                        value={displayName}
-                        onChangeText={setDisplayName}
-                        placeholder="Nama kamu"
-                        placeholderTextColor="#94A3B8"
-                        style={styles.input}
-                        autoCapitalize="words"
-                        returnKeyType="next"
-                      />
-                    </>
-                  ) : null}
                   <Text style={styles.label}>Email</Text>
                   <TextInput
                     value={email}
@@ -320,7 +515,7 @@ export default function ProfileScreen() {
                     textContentType="emailAddress"
                     returnKeyType="next"
                   />
-                  <Text style={[styles.label, styles.passwordLabel]}>Password</Text>
+                  <Text style={[styles.label, styles.fieldGap]}>Password</Text>
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
@@ -339,9 +534,9 @@ export default function ProfileScreen() {
                     accessibilityRole="button"
                     disabled={busy}
                     onPress={() => void submitAuth()}
-                    style={[styles.primaryButton, busy && styles.disabled]}
+                    style={[styles.primaryButton, styles.authSubmitGap, busy && styles.disabled]}
                   >
-                    <Text style={styles.primaryButtonText}>{busy ? 'Memproses…' : mode === 'sign_in' ? 'Masuk' : 'Buat akun'}</Text>
+                    <Text style={styles.primaryButtonText}>{busy ? 'Memproses…' : mode === 'sign_in' ? 'Masuk' : 'Daftar'}</Text>
                   </AnimatedPressable>
                 </Animated.View>
               </Animated.View>
@@ -349,24 +544,32 @@ export default function ProfileScreen() {
           </View>
 
           {account ? (
-            <View style={styles.statsSection}>
-              <Text style={styles.sectionHeading}>Statistik Saya</Text>
-              <View style={styles.statsRow}>
-                <View style={[styles.statCard, styles.statCardTeal]}>
-                  <View style={[styles.statIconBadge, styles.statIconTeal]}>
-                    <Text style={styles.statIconGlyph}>📍</Text>
+            <View style={styles.githubStatsCard}>
+              <Text style={styles.githubStatsTitle}>Statistik {accountName}</Text>
+              <View style={styles.githubStatsBody}>
+                <View style={styles.githubRows}>
+                  <View style={styles.githubRow}>
+                    <Text style={styles.githubRowIcon}>📍</Text>
+                    <Text style={styles.githubRowLabel}>Total Laporan</Text>
+                    <Text style={styles.githubRowValue}>{myReportsCount}</Text>
                   </View>
-                  <Text style={[styles.statValue, styles.statValueTeal]}>{myReportsCount}</Text>
-                  <Text style={styles.statLabel}>Laporan Dibuat</Text>
+                  <View style={styles.githubRow}>
+                    <Text style={styles.githubRowIcon}>👍</Text>
+                    <Text style={styles.githubRowLabel}>Total Like</Text>
+                    <Text style={styles.githubRowValue}>{likesReceived}</Text>
+                  </View>
+                  <View style={[styles.githubRow, streakDays > 0 && styles.streakRowActive]}>
+                    <Text style={styles.githubRowIcon}>🔥</Text>
+                    <Text style={[styles.githubRowLabel, streakDays > 0 && styles.streakLabelActive]}>
+                      Streak Harian
+                    </Text>
+                    <Text style={[styles.githubRowValue, streakDays > 0 && styles.streakValueActive]}>
+                      {streakDays} hari
+                    </Text>
+                  </View>
                 </View>
 
-                <View style={[styles.statCard, styles.statCardRose]}>
-                  <View style={[styles.statIconBadge, styles.statIconRose]}>
-                    <Text style={styles.statIconGlyph}>👍</Text>
-                  </View>
-                  <Text style={[styles.statValue, styles.statValueRose]}>{likesReceived}</Text>
-                  <Text style={styles.statLabel}>Like Diterima</Text>
-                </View>
+                <RankRing grade={rank.grade} progress={rank.progress} />
               </View>
             </View>
           ) : null}
@@ -380,7 +583,27 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F1F5F9' },
   content: { flexGrow: 1 },
   inner: { width: '100%', alignSelf: 'center' },
-  title: { color: '#0F172A', fontSize: 28, lineHeight: 34, fontWeight: '800', marginBottom: 14 },
+  topNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  backButton: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+  },
+  backButtonText: {
+    color: '#0F766E',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  title: { color: '#0F172A', fontSize: 26, lineHeight: 32, fontWeight: '800' },
   profileCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 22,
@@ -423,19 +646,63 @@ const styles = StyleSheet.create({
   avatarText: { color: '#0F766E', fontSize: 21, fontWeight: '800' },
   profileHeading: { flex: 1, minWidth: 0, gap: 2 },
   name: { color: '#0F172A', fontSize: 19, fontWeight: '800' },
-  emailText: { color: '#64748B', fontSize: 13, fontWeight: '500' },
   joinedText: { color: '#94A3B8', fontSize: 12, marginTop: 1 },
-  secondaryButton: {
-    marginTop: 16,
-    minHeight: 44,
+  divider: { height: 1, backgroundColor: '#F1F5F9', marginVertical: 14 },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 6,
+  },
+  infoTextCol: { flex: 1, minWidth: 0 },
+  infoLabel: { color: '#64748B', fontSize: 11, fontWeight: '700' },
+  infoValue: { color: '#0F172A', fontSize: 14, fontWeight: '600', marginTop: 2 },
+  eyeButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
-    backgroundColor: '#FFF1F2',
-    borderWidth: 1,
-    borderColor: '#FFE4E6',
   },
-  secondaryButtonText: { color: '#BE123C', fontSize: 14, fontWeight: '700' },
+  eyeGlyph: { fontSize: 17 },
+  editLinkButton: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    justifyContent: 'center',
+  },
+  editLinkText: { color: '#0F766E', fontSize: 12, fontWeight: '700' },
+  identityForm: { marginTop: 10 },
+  identityHint: {
+    color: '#0F766E',
+    backgroundColor: '#F0FDFA',
+    borderColor: '#CCFBF1',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 12,
+  },
+  formActionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  saveFlex: { flex: 1 },
+  cancelButton: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+    borderRadius: 11,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelButtonText: { color: '#475569', fontSize: 14, fontWeight: '700' },
   modeSwitch: { flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 11, padding: 4, marginBottom: 16 },
   modeButton: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   modeButtonActive: { backgroundColor: '#FFFFFF' },
@@ -444,7 +711,7 @@ const styles = StyleSheet.create({
   formTitle: { color: '#0F172A', fontSize: 18, fontWeight: '800' },
   formHint: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 4, marginBottom: 16 },
   label: { color: '#334155', fontSize: 12, fontWeight: '700', marginBottom: 6 },
-  passwordLabel: { marginTop: 12 },
+  fieldGap: { marginTop: 12 },
   input: {
     minHeight: 46,
     borderWidth: 1,
@@ -458,45 +725,138 @@ const styles = StyleSheet.create({
   error: { color: '#B91C1C', fontSize: 12, lineHeight: 17, marginTop: 10 },
   success: { color: '#0F766E', fontSize: 12, lineHeight: 17, marginTop: 10 },
   primaryButton: {
-    marginTop: 16,
     minHeight: 46,
     borderRadius: 11,
     backgroundColor: '#0F766E',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  authSubmitGap: { marginTop: 16 },
   primaryButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   disabled: { opacity: 0.6 },
-  statsSection: { marginTop: 22 },
-  sectionHeading: { color: '#0F172A', fontSize: 16, fontWeight: '800', marginBottom: 12 },
-  statsRow: { flexDirection: 'row', gap: 12 },
-  statCard: {
-    flex: 1,
+  githubStatsCard: {
+    marginTop: 18,
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: 22,
+    padding: 18,
     borderWidth: 1,
+    borderColor: '#E2E8F0',
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.05,
-    shadowRadius: 10,
+    shadowRadius: 12,
     elevation: 2,
   },
-  statCardTeal: { borderColor: '#CCFBF1', backgroundColor: '#F0FDFA' },
-  statCardRose: { borderColor: '#FFE4E6', backgroundColor: '#FFF1F2' },
-  statIconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+  githubStatsTitle: {
+    color: '#0F766E',
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 14,
+  },
+  githubStatsBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  githubRows: {
+    flex: 1,
+    gap: 8,
+  },
+  githubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  },
+  streakRowActive: {
+    backgroundColor: '#FFF7ED',
+  },
+  githubRowIcon: {
+    fontSize: 15,
+  },
+  githubRowLabel: {
+    flex: 1,
+    color: '#334155',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  streakLabelActive: {
+    color: '#C2410C',
+  },
+  githubRowValue: {
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  streakValueActive: {
+    color: '#EA580C',
+  },
+  ringOuter: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: '#CCFBF1',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    overflow: 'hidden',
   },
-  statIconTeal: { backgroundColor: '#CCFBF1' },
-  statIconRose: { backgroundColor: '#FFE4E6' },
-  statIconGlyph: { fontSize: 17 },
-  statValue: { fontSize: 28, lineHeight: 32, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  statValueTeal: { color: '#0F766E' },
-  statValueRose: { color: '#BE123C' },
-  statLabel: { color: '#475569', fontSize: 12, fontWeight: '700', marginTop: 4 },
+  ringHalfClipRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 42,
+    height: 84,
+    overflow: 'hidden',
+  },
+  ringArcRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 7,
+    borderTopColor: '#0F766E',
+    borderRightColor: '#0F766E',
+    borderBottomColor: 'transparent',
+    borderLeftColor: 'transparent',
+  },
+  ringHalfClipLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 42,
+    height: 84,
+    overflow: 'hidden',
+  },
+  ringArcLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 7,
+    borderTopColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#14B8A6',
+    borderLeftColor: '#14B8A6',
+  },
+  ringInner: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringGrade: {
+    color: '#0F766E',
+    fontSize: 22,
+    fontWeight: '800',
+  },
 });

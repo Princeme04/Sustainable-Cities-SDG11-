@@ -28,7 +28,6 @@ import { offlineFiles } from '../../services/offlineFiles';
 import type {
   CivicReport,
   Coordinates,
-  ReporterIdentity,
   SeverityLevel,
 } from '../../types/civic';
 
@@ -45,6 +44,8 @@ interface CreateReportModalProps {
   initialCoordinates: Coordinates;
   userLocation: Coordinates | null;
   pickedCoordinates: Coordinates | null;
+  accountDisplayName?: string | null;
+  accountUserId?: string | null;
   onPickFromMap: (startCoordinates: Coordinates) => void;
   onClearPickedCoordinates: () => void;
   onClose: () => void;
@@ -93,49 +94,25 @@ function getCoordinateSourceLabel(
   return hasUserLocation ? 'Lokasi perangkat terakhir' : 'Titik tengah peta';
 }
 
-function getAnonymousSubtitle(
-  isAnonymous: boolean,
-  reporterIdentity: ReporterIdentity | null,
-): string {
-  if (isAnonymous) {
-    return 'Aktif — nama & NIK disembunyikan pada laporan ini';
-  }
-  if (reporterIdentity) {
-    return `Nonaktif — kirim sebagai ${reporterIdentity.fullName} (${reporterIdentity.nikMasked})`;
-  }
-  return 'Nonaktif — kirim sebagai warga tanpa lampiran NIK';
-}
-
-function AnonymousToggleButton({
+function AnonymousSwitchRow({
   isAnonymous,
-  reporterIdentity,
   onToggle,
 }: {
   isAnonymous: boolean;
-  reporterIdentity: ReporterIdentity | null;
   onToggle: () => void;
 }) {
   return (
     <AnimatedPressable
       scaleTo={0.98}
       accessibilityRole="switch"
-      accessibilityLabel="Kirim secara Anonim"
+      accessibilityLabel="Kirim sebagai Anonim"
       accessibilityState={{ checked: isAnonymous }}
       onPress={onToggle}
-      style={[
-        styles.anonButton,
-        isAnonymous && styles.anonButtonActive,
-      ]}
+      style={styles.anonSliderRow}
     >
-      <View style={styles.anonTextCol}>
-        <Text style={[styles.anonTitle, isAnonymous && styles.anonTitleActive]}>
-          Kirim secara Anonim
-        </Text>
-        <Text style={styles.anonSubtitle}>
-          {getAnonymousSubtitle(isAnonymous, reporterIdentity)}
-        </Text>
-      </View>
-
+      <Text style={[styles.anonSliderLabel, isAnonymous && styles.anonSliderLabelActive]}>
+        {isAnonymous ? 'Anonim' : 'Tampilkan Nama'}
+      </Text>
       <View style={[styles.toggleTrack, isAnonymous && styles.toggleTrackActive]}>
         <View style={[styles.toggleThumb, isAnonymous && styles.toggleThumbActive]} />
       </View>
@@ -148,6 +125,8 @@ export function CreateReportModal({
   initialCoordinates,
   userLocation,
   pickedCoordinates,
+  accountDisplayName,
+  accountUserId,
   onPickFromMap,
   onClearPickedCoordinates,
   onClose,
@@ -172,7 +151,7 @@ export function CreateReportModal({
   const [isImportingPhoto, setIsImportingPhoto] = useState(false);
   const [anonymousOverride, setAnonymousOverride] = useState<boolean | null>(null);
 
-  const isAnonymous = anonymousOverride ?? !reporterIdentity;
+  const isAnonymous = anonymousOverride ?? !(accountDisplayName || reporterIdentity);
   const coordinateSource: CoordinateSource = pickedCoordinates
     ? 'map'
     : gpsFix
@@ -273,9 +252,8 @@ export function CreateReportModal({
     }
     const reporterLabel = isAnonymous
       ? 'Anonim'
-      : reporterIdentity
-        ? `${reporterIdentity.fullName} (${reporterIdentity.nikMasked})`
-        : 'Warga';
+      : accountDisplayName?.trim()
+        || (reporterIdentity ? `${reporterIdentity.fullName} (${reporterIdentity.nikMasked})` : 'Warga');
 
     const now = Date.now();
     const newReport: CivicReport = {
@@ -290,6 +268,7 @@ export function CreateReportModal({
       syncStatus: 'PENDING_UPLOAD',
       isAnonymous,
       reporterLabel,
+      userId: accountUserId ?? undefined,
       watermarkMetadata: {
         capturedAt: new Date(now).toISOString(),
         gpsAccuracy: gpsAccuracy ?? (userLocation ? DEFAULT_GPS_ACCURACY_METERS : null),
@@ -338,13 +317,6 @@ export function CreateReportModal({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.formContent}
           >
-            <Text style={styles.label}>Privasi Pelapor</Text>
-            <AnonymousToggleButton
-              isAnonymous={isAnonymous}
-              reporterIdentity={reporterIdentity}
-              onToggle={() => setAnonymousOverride(!isAnonymous)}
-            />
-
             <Text style={styles.label}>Judul Kejadian</Text>
             <TextInput
               value={title}
@@ -388,6 +360,11 @@ export function CreateReportModal({
                 );
               })}
             </View>
+
+            <AnonymousSwitchRow
+              isAnonymous={isAnonymous}
+              onToggle={() => setAnonymousOverride(!isAnonymous)}
+            />
 
             <Text style={styles.label}>Koordinat Lokasi</Text>
             <View style={styles.coordCard}>
@@ -562,37 +539,19 @@ const styles = StyleSheet.create({
     color: '#334155',
     marginTop: 4,
   },
-  anonButton: {
+  anonSliderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#F8FAFC',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 6,
   },
-  anonButtonActive: {
-    borderColor: '#5EEAD4',
-    backgroundColor: '#F0FDFA',
-  },
-  anonTextCol: {
-    flex: 1,
-  },
-  anonTitle: {
+  anonSliderLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#475569',
   },
-  anonTitleActive: {
+  anonSliderLabelActive: {
     color: '#0F766E',
-  },
-  anonSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 2,
   },
   toggleTrack: {
     width: 44,

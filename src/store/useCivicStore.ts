@@ -19,9 +19,11 @@ import {
   persistReportToOfflineCache,
 } from '../services/offlineSyncEngine';
 import { offlineFiles, toCivicReport } from '../services/offlineFiles';
+import type { SupabaseAccount } from '../services/supabaseAuth';
 
 interface CivicState {
   profilePhotoUri: string | null;
+  supabaseAccount: SupabaseAccount | null;
   userLocation: Coordinates | null;
   locationPermissionStatus: PermissionStatus;
   reports: CivicReport[];
@@ -37,6 +39,7 @@ interface CivicState {
 
 interface CivicActions {
   setProfilePhotoUri: (uri: string | null) => void;
+  setSupabaseAccount: (account: SupabaseAccount | null) => void;
   setUserLocation: (location: Coordinates) => void;
   setPermissionStatus: (status: PermissionStatus) => void;
   addReport: (report: CivicReport) => void;
@@ -56,6 +59,7 @@ export type CivicStore = CivicState & CivicActions;
 
 export const useCivicStore = create<CivicStore>((set, get) => ({
   profilePhotoUri: null,
+  supabaseAccount: null,
   userLocation: null,
   locationPermissionStatus: 'undetermined',
   reports: [],
@@ -72,6 +76,8 @@ export const useCivicStore = create<CivicStore>((set, get) => ({
     set({ userLocation: location }),
 
   setProfilePhotoUri: (uri) => set({ profilePhotoUri: uri }),
+
+  setSupabaseAccount: (account) => set({ supabaseAccount: account }),
 
   setPermissionStatus: (status) =>
     set({ locationPermissionStatus: status }),

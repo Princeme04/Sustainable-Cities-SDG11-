@@ -83,8 +83,6 @@ const RISK_LEVEL_STROKE_COLORS: Record<RiskLevel, string> = {
   EXTREME: 'rgba(211, 47, 47, 0.70)',
 };
 
-const DEFAULT_RECENTER_DELTA = 0.018;
-const RECENTER_ANIMATION_MS = 350;
 const BASE_URL = 'https://tiles.openfreemap.org';
 
 function buildMapHtml(initialLat: number, initialLng: number, initialZoom: number): string {
@@ -622,16 +620,6 @@ export const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProp
       notifyReadyOnce();
     }, [notifyReadyOnce]);
 
-    const handleRecenter = useCallback(() => {
-      if (!userLocation) return;
-      inject('__civicAnimateTo', {
-        latitude: userLocation.latitude,
-        longitude: userLocation.longitude,
-        zoom: latitudeDeltaToZoom(DEFAULT_RECENTER_DELTA),
-        durationMs: RECENTER_ANIMATION_MS,
-      });
-    }, [inject, userLocation]);
-
     return (
       <View style={styles.container}>
         <WebView<object>
@@ -663,17 +651,6 @@ export const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProp
             {provider === 'openfreemap' ? 'OpenFreeMap · OpenStreetMap' : 'CARTO · OpenStreetMap'}
           </Text>
         </View>
-
-        {showsUserLocation && userLocation && !isPickingCoordinates && !mapError && (
-          <AnimatedPressable
-            accessibilityRole="button"
-            accessibilityLabel="Pusatkan ke lokasi saya"
-            onPress={handleRecenter}
-            style={styles.recenterButton}
-          >
-            <Text style={styles.recenterGlyph}>◎</Text>
-          </AnimatedPressable>
-        )}
 
         {mapError && (
           <View style={styles.errorOverlay}>
@@ -734,30 +711,6 @@ const styles = StyleSheet.create({
     color: '#475569',
     fontSize: 9,
     fontWeight: '600',
-  },
-  recenterButton: {
-    position: 'absolute',
-    right: 12,
-    bottom: 112,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.14,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  recenterGlyph: {
-    color: '#0F766E',
-    fontSize: 22,
-    lineHeight: 24,
-    fontWeight: '700',
   },
   errorOverlay: {
     position: 'absolute',

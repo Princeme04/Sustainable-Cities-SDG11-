@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BackHandler, Image, Keyboard, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Image, Keyboard, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Animated, {
@@ -19,7 +19,7 @@ import { useCivicStore } from './src/store/useCivicStore';
 import { startBackgroundSyncWorker } from './src/services/offlineSyncEngine';
 import { getStoredProfilePhotoUri } from './src/services/profilePhoto';
 import { registerPushNotifications } from './src/services/pushNotifications';
-import { getSupabaseAccount } from './src/services/supabaseAuth';
+import { getSupabaseAccount, signOutFromSupabase } from './src/services/supabaseAuth';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 
@@ -41,8 +41,11 @@ const PROFILE_TRANSITION = {
 function AppShell() {
   const [screen, setScreen] = useState<'map' | 'profile'>('map');
   const [hasOpenedProfile, setHasOpenedProfile] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profilePhotoUri = useCivicStore((s) => s.profilePhotoUri);
   const setProfilePhotoUri = useCivicStore((s) => s.setProfilePhotoUri);
+  const supabaseAccount = useCivicStore((s) => s.supabaseAccount);
+  const setSupabaseAccount = useCivicStore((s) => s.setSupabaseAccount);
   const insets = useSafeAreaInsets();
   const { isLandscape, horizontalPadding } = useResponsiveLayout();
   const reduceMotion = useReducedMotion();
@@ -109,17 +112,39 @@ function AppShell() {
       }
       try {
         const account = await getSupabaseAccount();
+        if (mounted) setSupabaseAccount(account);
         const uri = account ? await getStoredProfilePhotoUri(account.id) : null;
         if (mounted) setProfilePhotoUri(uri);
         if (account) {
           void registerPushNotifications().catch(() => undefined);
         }
       } catch {
-        if (mounted) setProfilePhotoUri(null);
+        if (mounted) {
+          setSupabaseAccount(null);
+          setProfilePhotoUri(null);
+        }
       }
     })();
     return () => { mounted = false; };
-  }, [setProfilePhotoUri]);
+  }, [setProfilePhotoUri, setSupabaseAccount]);
+
+  const openProfile = () => {
+    setProfileMenuOpen(false);
+    setHasOpenedProfile(true);
+    setScreen('profile');
+  };
+
+  const handleLogout = async () => {
+    setProfileMenuOpen(false);
+    try {
+      await signOutFromSupabase();
+    } catch {
+      // Clear local session state even if network sign-out fails.
+    }
+    setSupabaseAccount(null);
+    setProfilePhotoUri(null);
+    setScreen('map');
+  };
 
   return (
     <View style={styles.container}>
@@ -147,14 +172,20 @@ function AppShell() {
         </AnimatedPressable>
         <AnimatedPressable
           accessibilityRole="button"
-          accessibilityLabel="Buka profil"
-          accessibilityState={{ selected: screen === 'profile' }}
+          accessibilityLabel={supabaseAccount ? 'Menu akun' : 'Buka profil'}
+          accessibilityState={{ selected: screen === 'profile' || profileMenuOpen }}
           onPress={() => {
             void Haptics.selectionAsync();
-            if (screen !== 'profile') setHasOpenedProfile(true);
-            setScreen(screen === 'profile' ? 'map' : 'profile');
+            if (supabaseAccount) {
+              setProfileMenuOpen((open) => !open);
+            } else {
+              openProfile();
+            }
           }}
-          style={[styles.avatarButton, screen === 'profile' && styles.avatarButtonActive]}
+          style={[
+            styles.avatarButton,
+            (screen === 'profile' || profileMenuOpen) && styles.avatarButtonActive,
+          ]}
         >
           {profilePhotoUri ? (
             <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} />
@@ -164,6 +195,46 @@ function AppShell() {
         </AnimatedPressable>
       </View>
 
+      <Modal
+        visible={profileMenuOpen && Boolean(supabaseAccount)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setProfileMenuOpen(false)}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tutup menu akun"
+          style={styles.menuBackdrop}
+          onPress={() => setProfileMenuOpen(false)}
+        >
+          <View
+            style={[
+              styles.accountMenu,
+              {
+                top: Math.max(insets.top, 8) + 48,
+                right: Math.max(insets.right, horizontalPadding),
+              },
+            ]}
+          >
+            <AnimatedPressable
+              accessibilityRole="menuitem"
+              onPress={openProfile}
+              style={styles.menuItem}
+            >
+              <Text style={styles.menuItemText}>My Profil</Text>
+            </AnimatedPressable>
+            <View style={styles.menuDivider} />
+            <AnimatedPressable
+              accessibilityRole="menuitem"
+              onPress={() => void handleLogout()}
+              style={styles.menuItem}
+            >
+              <Text style={styles.menuItemDangerText}>Keluar</Text>
+            </AnimatedPressable>
+          </View>
+        </Pressable>
+      </Modal>
+
       <View style={styles.screenWrap}>
         <View
           pointerEvents={isProfileOpen ? 'none' : 'auto'}
@@ -171,7 +242,7 @@ function AppShell() {
           importantForAccessibility={isProfileOpen ? 'no-hide-descendants' : 'auto'}
           style={styles.screenLayer}
         >
-          <MapDashboardScreen />
+          <MapDashboardScreen onOpenProfile={openProfile} />
         </View>
 
         {hasOpenedProfile && (
@@ -181,7 +252,7 @@ function AppShell() {
             importantForAccessibility={isProfileOpen ? 'auto' : 'no-hide-descendants'}
             style={[styles.profileOverlay, profileOverlayStyle]}
           >
-            <ProfileScreen />
+            <ProfileScreen onBack={() => setScreen('map')} />
           </Animated.View>
         )}
       </View>
@@ -248,6 +319,43 @@ const styles = StyleSheet.create({
   },
   avatarFallback: {
     fontSize: 19,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+  },
+  accountMenu: {
+    position: 'absolute',
+    minWidth: 164,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 14,
+    overflow: 'hidden',
+  },
+  menuItem: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+  },
+  menuItemText: {
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  menuItemDangerText: {
+    color: '#BE123C',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  menuDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
   },
   screenWrap: {
     flex: 1,

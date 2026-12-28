@@ -1,5 +1,6 @@
 import React, { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -40,6 +41,7 @@ import { ReportDetailsModal } from '../components/map/ReportDetailsModal';
 import { AnimatedPressable } from '../components/ui/AnimatedPressable';
 import { CategoryDropdown } from '../components/ui/CategoryDropdown';
 import { groupRelatedCategories, SEVERITY_META } from '../utils/categoryGrouping';
+import { isProfileIdentityComplete } from '../utils/profileStats';
 import type { Coordinates, CivicReport } from '../types/civic';
 import { reportSearch } from '../services/reportSearch';
 import {
@@ -246,11 +248,16 @@ function MapCoordinatePickerOverlay({
   );
 }
 
-export default function MapDashboardScreen() {
+interface MapDashboardScreenProps {
+  onOpenProfile: () => void;
+}
+
+export default function MapDashboardScreen({ onOpenProfile }: MapDashboardScreenProps) {
   const { startTracking, stopTracking } = useLocationTracking();
   const insets = useSafeAreaInsets();
   const { isLandscape, isTablet } = useResponsiveLayout();
 
+  const supabaseAccount = useCivicStore((state) => state.supabaseAccount);
   const userLocation = useCivicStore((state) => state.userLocation);
   const hasUserLocation = userLocation !== null;
   const permissionStatus = useCivicStore((state) => state.locationPermissionStatus);
@@ -479,6 +486,45 @@ export default function MapDashboardScreen() {
     setIsPickingCoordinates(false);
   }, [pickerDraftCoordinates]);
 
+  const handleOpenCreateReport = useCallback(() => {
+    if (!supabaseAccount) {
+      Alert.alert(
+        'Masuk terlebih dahulu',
+        'Silakan masuk ke akun Anda sebelum membuat laporan.',
+        [
+          { text: 'Batal', style: 'cancel' },
+          { text: 'Masuk', onPress: onOpenProfile },
+        ],
+      );
+      return;
+    }
+    if (!isProfileIdentityComplete(supabaseAccount)) {
+      Alert.alert(
+        'Lengkapi data diri',
+        'Isi nama dan nomor telepon di halaman Profil sebelum membuat laporan.',
+        [
+          { text: 'Batal', style: 'cancel' },
+          { text: 'Lengkapi Profil', onPress: onOpenProfile },
+        ],
+      );
+      return;
+    }
+    setIsCreateModalOpen(true);
+  }, [onOpenProfile, supabaseAccount]);
+
+  const handleRecenterToUser = useCallback(() => {
+    if (!userLocation) return;
+    mapRef.current?.animateToRegion(
+      {
+        latitude: userLocation.latitude,
+        longitude: userLocation.longitude,
+        latitudeDelta: FOCUS_DELTA,
+        longitudeDelta: FOCUS_DELTA,
+      },
+      FOCUS_ANIMATION_MS,
+    );
+  }, [userLocation]);
+
   const handleCreateReport = useCallback(
     (newReport: CivicReport) => {
       selfCreatedReportIds.current.add(newReport.id);
@@ -575,18 +621,13 @@ export default function MapDashboardScreen() {
           />
         </View>
 
-        <View style={styles.metaRow}>
-          {offlineStatusLabel ? (
+        {offlineStatusLabel ? (
+          <View style={styles.metaRow}>
             <Text style={styles.connectionText} numberOfLines={1}>
               {offlineStatusLabel}
             </Text>
-          ) : (
-            <View />
-          )}
-          <Text style={styles.countText}>
-            {filteredReports.length}/{reports.length} laporan
-          </Text>
-        </View>
+          </View>
+        ) : null}
 
         {hasActiveFilter && (
           <Animated.View
@@ -782,10 +823,21 @@ export default function MapDashboardScreen() {
                     },
               ]}
             >
+              {!isPermissionDenied && userLocation && (
+                <AnimatedPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Pusatkan ke lokasi saya"
+                  onPress={handleRecenterToUser}
+                  style={styles.recenterFab}
+                >
+                  <Text style={styles.recenterFabGlyph}>◎</Text>
+                </AnimatedPressable>
+              )}
+
               <AnimatedPressable
                 accessibilityRole="button"
                 accessibilityLabel="Buat laporan baru"
-                onPress={() => setIsCreateModalOpen(true)}
+                onPress={handleOpenCreateReport}
                 style={styles.createFab}
               >
                 <Text style={styles.createFabText}>+ Lapor</Text>
@@ -810,6 +862,8 @@ export default function MapDashboardScreen() {
         initialCoordinates={mapCenter}
         userLocation={userLocation}
         pickedCoordinates={pickedCoordinates}
+        accountDisplayName={supabaseAccount?.displayName ?? null}
+        accountUserId={supabaseAccount?.id ?? null}
         onPickFromMap={handleStartPickFromMap}
         onClearPickedCoordinates={() => setPickedCoordinates(null)}
         onClose={() => setIsCreateModalOpen(false)}
@@ -943,6 +997,28 @@ const styles = StyleSheet.create({
     gap: 10,
     zIndex: 15,
     elevation: 10,
+  },
+  recenterFab: {
+    alignSelf: 'flex-end',
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 5,
+    elevation: 7,
+  },
+  recenterFabGlyph: {
+    color: '#0F766E',
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '700',
   },
   createFab: {
     alignSelf: 'flex-end',
@@ -1128,11 +1204,6 @@ const styles = StyleSheet.create({
     flex: 1,
     color: '#64748B',
     fontSize: 11,
-  },
-  countText: {
-    color: '#0F766E',
-    fontSize: 11,
-    fontWeight: '700',
   },
   resultsContainer: {
     marginTop: 8,
