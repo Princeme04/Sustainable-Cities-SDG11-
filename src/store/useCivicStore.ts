@@ -24,6 +24,7 @@ import type { SupabaseAccount } from '../services/supabaseAuth';
 interface CivicState {
   profilePhotoUri: string | null;
   supabaseAccount: SupabaseAccount | null;
+  isAdmin: boolean;
   userLocation: Coordinates | null;
   locationPermissionStatus: PermissionStatus;
   reports: CivicReport[];
@@ -40,9 +41,11 @@ interface CivicState {
 interface CivicActions {
   setProfilePhotoUri: (uri: string | null) => void;
   setSupabaseAccount: (account: SupabaseAccount | null) => void;
+  setIsAdmin: (value: boolean) => void;
   setUserLocation: (location: Coordinates) => void;
   setPermissionStatus: (status: PermissionStatus) => void;
   addReport: (report: CivicReport) => void;
+  removeReport: (reportId: string) => void;
   hydrateIdentityFromVault: () => Promise<void>;
   hydrateOfflineReports: () => Promise<void>;
   registerReporterSession: (identity: ReporterIdentity, rawNik: string) => Promise<void>;
@@ -60,6 +63,7 @@ export type CivicStore = CivicState & CivicActions;
 export const useCivicStore = create<CivicStore>((set, get) => ({
   profilePhotoUri: null,
   supabaseAccount: null,
+  isAdmin: false,
   userLocation: null,
   locationPermissionStatus: 'undetermined',
   reports: [],
@@ -79,12 +83,20 @@ export const useCivicStore = create<CivicStore>((set, get) => ({
 
   setSupabaseAccount: (account) => set({ supabaseAccount: account }),
 
+  setIsAdmin: (value) => set({ isAdmin: value }),
+
   setPermissionStatus: (status) =>
     set({ locationPermissionStatus: status }),
 
   addReport: (report) =>
     set((state) => ({
       reports: [...state.reports.filter((item) => item.id !== report.id), report],
+    })),
+
+  removeReport: (reportId) =>
+    set((state) => ({
+      reports: state.reports.filter((item) => item.id !== reportId),
+      pendingSyncQueue: state.pendingSyncQueue.filter((item) => item.id !== reportId),
     })),
 
   hydrateIdentityFromVault: async () => {

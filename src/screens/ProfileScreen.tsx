@@ -19,6 +19,7 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { useCivicStore } from '../store/useCivicStore';
 import { getStoredProfilePhotoUri, saveProfilePhoto } from '../services/profilePhoto';
 import { registerPushNotifications } from '../services/pushNotifications';
+import { checkIsAdmin } from '../services/adminApi';
 import { fetchUserProfileStats, type UserProfileStats } from '../services/supabaseReports';
 import {
   calculateDailyReportStreak,
@@ -96,6 +97,7 @@ export default function ProfileScreen({ onBack }: ProfileScreenProps) {
   const reports = useCivicStore((state) => state.reports);
   const account = useCivicStore((state) => state.supabaseAccount);
   const setAccount = useCivicStore((state) => state.setSupabaseAccount);
+  const setIsAdmin = useCivicStore((state) => state.setIsAdmin);
   const setSharedPhotoUri = useCivicStore((state) => state.setProfilePhotoUri);
 
   const [mode, setMode] = useState<AuthMode>('sign_in');
@@ -194,6 +196,7 @@ export default function ProfileScreen({ onBack }: ProfileScreenProps) {
         setNameInput(signedInAccount.displayName ?? '');
         setPhoneInput(signedInAccount.phoneNumber ?? '');
         void registerPushNotifications().catch(() => undefined);
+        void checkIsAdmin().then(setIsAdmin).catch(() => setIsAdmin(false));
       } else {
         const result = await signUpWithEmail(normalizedEmail, password);
         if (result.account) {
@@ -202,6 +205,7 @@ export default function ProfileScreen({ onBack }: ProfileScreenProps) {
           setPhoneInput(result.account.phoneNumber ?? '');
           setEditingIdentity(true);
           void registerPushNotifications().catch(() => undefined);
+          void checkIsAdmin().then(setIsAdmin).catch(() => setIsAdmin(false));
         } else if (result.confirmationRequired) {
           setMessage('Akun dibuat. Periksa email untuk konfirmasi, lalu masuk.');
           setMode('sign_in');

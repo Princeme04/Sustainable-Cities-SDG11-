@@ -13,12 +13,14 @@ import Animated, {
 } from 'react-native-reanimated';
 import MapDashboardScreen from './src/screens/MapDashboardScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
+import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import { AnimatedPressable } from './src/components/ui/AnimatedPressable';
 import { useResponsiveLayout } from './src/hooks/useResponsiveLayout';
 import { useCivicStore } from './src/store/useCivicStore';
 import { startBackgroundSyncWorker } from './src/services/offlineSyncEngine';
 import { getStoredProfilePhotoUri } from './src/services/profilePhoto';
 import { registerPushNotifications } from './src/services/pushNotifications';
+import { checkIsAdmin } from './src/services/adminApi';
 import { getSupabaseAccount, signOutFromSupabase } from './src/services/supabaseAuth';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
@@ -39,34 +41,40 @@ const PROFILE_TRANSITION = {
 };
 
 function AppShell() {
-  const [screen, setScreen] = useState<'map' | 'profile'>('map');
+  const [screen, setScreen] = useState<'map' | 'profile' | 'admin'>('map');
   const [hasOpenedProfile, setHasOpenedProfile] = useState(false);
+  const [hasOpenedAdmin, setHasOpenedAdmin] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profilePhotoUri = useCivicStore((s) => s.profilePhotoUri);
   const setProfilePhotoUri = useCivicStore((s) => s.setProfilePhotoUri);
   const supabaseAccount = useCivicStore((s) => s.supabaseAccount);
   const setSupabaseAccount = useCivicStore((s) => s.setSupabaseAccount);
+  const isAdmin = useCivicStore((s) => s.isAdmin);
+  const setIsAdmin = useCivicStore((s) => s.setIsAdmin);
   const insets = useSafeAreaInsets();
   const { isLandscape, horizontalPadding } = useResponsiveLayout();
   const reduceMotion = useReducedMotion();
   const profileProgress = useSharedValue(0);
+  const adminProgress = useSharedValue(0);
   const hydrateIdentityFromVault = useCivicStore((s) => s.hydrateIdentityFromVault);
   const hydrateOfflineReports = useCivicStore((s) => s.hydrateOfflineReports);
 
   const isProfileOpen = screen === 'profile';
+  const isAdminOpen = screen === 'admin';
+  const isOverlayOpen = isProfileOpen || isAdminOpen;
 
   useEffect(() => {
     Keyboard.dismiss();
-  }, [isProfileOpen]);
+  }, [isProfileOpen, isAdminOpen]);
 
   useEffect(() => {
-    if (!isProfileOpen) return undefined;
+    if (!isOverlayOpen) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       setScreen('map');
       return true;
     });
     return () => subscription.remove();
-  }, [isProfileOpen]);
+  }, [isOverlayOpen]);
 
   useEffect(() => {
     const target = isProfileOpen ? 1 : 0;
@@ -81,9 +89,27 @@ function AppShell() {
     };
   }, [isProfileOpen, profileProgress, reduceMotion]);
 
+  useEffect(() => {
+    const target = isAdminOpen ? 1 : 0;
+    if (reduceMotion) {
+      cancelAnimation(adminProgress);
+      adminProgress.set(target);
+      return;
+    }
+    adminProgress.set(withTiming(target, PROFILE_TRANSITION));
+    return () => {
+      cancelAnimation(adminProgress);
+    };
+  }, [adminProgress, isAdminOpen, reduceMotion]);
+
   const profileOverlayStyle = useAnimatedStyle(() => ({
     opacity: profileProgress.value,
     transform: [{ translateY: (1 - profileProgress.value) * 12 }],
+  }));
+
+  const adminOverlayStyle = useAnimatedStyle(() => ({
+    opacity: adminProgress.value,
+    transform: [{ translateY: (1 - adminProgress.value) * 12 }],
   }));
 
   useEffect(() => {
@@ -117,21 +143,32 @@ function AppShell() {
         if (mounted) setProfilePhotoUri(uri);
         if (account) {
           void registerPushNotifications().catch(() => undefined);
+          const adminFlag = await checkIsAdmin();
+          if (mounted) setIsAdmin(adminFlag);
+        } else if (mounted) {
+          setIsAdmin(false);
         }
       } catch {
         if (mounted) {
           setSupabaseAccount(null);
           setProfilePhotoUri(null);
+          setIsAdmin(false);
         }
       }
     })();
     return () => { mounted = false; };
-  }, [setProfilePhotoUri, setSupabaseAccount]);
+  }, [setIsAdmin, setProfilePhotoUri, setSupabaseAccount]);
 
   const openProfile = () => {
     setProfileMenuOpen(false);
     setHasOpenedProfile(true);
     setScreen('profile');
+  };
+
+  const openAdmin = () => {
+    setProfileMenuOpen(false);
+    setHasOpenedAdmin(true);
+    setScreen('admin');
   };
 
   const handleLogout = async () => {
@@ -143,6 +180,7 @@ function AppShell() {
     }
     setSupabaseAccount(null);
     setProfilePhotoUri(null);
+    setIsAdmin(false);
     setScreen('map');
   };
 
@@ -184,7 +222,7 @@ function AppShell() {
           }}
           style={[
             styles.avatarButton,
-            (screen === 'profile' || profileMenuOpen) && styles.avatarButtonActive,
+            (screen === 'profile' || screen === 'admin' || profileMenuOpen) && styles.avatarButtonActive,
           ]}
         >
           {profilePhotoUri ? (
@@ -216,6 +254,18 @@ function AppShell() {
               },
             ]}
           >
+            {isAdmin ? (
+              <>
+                <AnimatedPressable
+                  accessibilityRole="menuitem"
+                  onPress={openAdmin}
+                  style={styles.menuItem}
+                >
+                  <Text style={styles.menuItemAdminText}>Panel Admin</Text>
+                </AnimatedPressable>
+                <View style={styles.menuDivider} />
+              </>
+            ) : null}
             <AnimatedPressable
               accessibilityRole="menuitem"
               onPress={openProfile}
@@ -237,9 +287,9 @@ function AppShell() {
 
       <View style={styles.screenWrap}>
         <View
-          pointerEvents={isProfileOpen ? 'none' : 'auto'}
-          accessibilityElementsHidden={isProfileOpen}
-          importantForAccessibility={isProfileOpen ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={isOverlayOpen ? 'none' : 'auto'}
+          accessibilityElementsHidden={isOverlayOpen}
+          importantForAccessibility={isOverlayOpen ? 'no-hide-descendants' : 'auto'}
           style={styles.screenLayer}
         >
           <MapDashboardScreen onOpenProfile={openProfile} />
@@ -253,6 +303,17 @@ function AppShell() {
             style={[styles.profileOverlay, profileOverlayStyle]}
           >
             <ProfileScreen onBack={() => setScreen('map')} />
+          </Animated.View>
+        )}
+
+        {hasOpenedAdmin && isAdmin && (
+          <Animated.View
+            pointerEvents={isAdminOpen ? 'auto' : 'none'}
+            accessibilityElementsHidden={!isAdminOpen}
+            importantForAccessibility={isAdminOpen ? 'auto' : 'no-hide-descendants'}
+            style={[styles.profileOverlay, adminOverlayStyle]}
+          >
+            <AdminDashboardScreen onBack={() => setScreen('map')} />
           </Animated.View>
         )}
       </View>
@@ -347,6 +408,11 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     fontSize: 14,
     fontWeight: '700',
+  },
+  menuItemAdminText: {
+    color: '#0F766E',
+    fontSize: 14,
+    fontWeight: '800',
   },
   menuItemDangerText: {
     color: '#BE123C',
